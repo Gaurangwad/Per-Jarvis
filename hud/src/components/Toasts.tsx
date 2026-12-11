@@ -31,23 +31,26 @@ export function useToasts() {
 /** Swipe right to dismiss; a quick flick counts even if it's short. */
 function Toast({ t, onDismiss }: { t: ToastItem; onDismiss: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ x: number; time: number } | null>(null);
+  const drag = useRef<{ x: number; time: number; id: number } | null>(null);
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const down = (e: PointerEvent) => {
-      drag.current = { x: e.clientX, time: performance.now() };
+      if (drag.current) return; // a second finger mid-drag would make it jump
+      drag.current = { x: e.clientX, time: performance.now(), id: e.pointerId };
       el.setPointerCapture(e.pointerId);
       el.style.transition = "none";
     };
     const move = (e: PointerEvent) => {
-      if (!drag.current) return;
-      const dx = Math.max(0, e.clientX - drag.current.x);
+      if (!drag.current || e.pointerId !== drag.current.id) return;
+      const raw = e.clientX - drag.current.x;
+      // Dismissing goes right; dragging left meets rising resistance, not a wall.
+      const dx = raw >= 0 ? raw : -8 * (1 - Math.exp(raw / 40));
       el.style.transform = `translateX(${dx}px)`;
     };
     const up = (e: PointerEvent) => {
-      if (!drag.current) return;
+      if (!drag.current || e.pointerId !== drag.current.id) return;
       const dx = e.clientX - drag.current.x;
       const velocity = dx / (performance.now() - drag.current.time); // px/ms
       drag.current = null;

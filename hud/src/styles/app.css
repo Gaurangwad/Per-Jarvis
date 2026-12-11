@@ -52,6 +52,7 @@ body {
   transition: transform var(--dur-fast) var(--ease-out), opacity var(--dur-ui) ease;
 }
 .orb:active { transform: scale(0.97); }
+.orb-slot { flex: none; }
 .orb canvas { width: 72px; height: 72px; display: block; }
 .orb.dim { opacity: 0.55; }
 
@@ -82,31 +83,35 @@ body {
   max-width: 560px;
 }
 
-.hud > * {
+/* Summon/dismiss motion lives on wrapper slots, so it never overrides the
+   orb's own press feedback or the cards' stagger inside them. */
+.slot {
   transition:
-    opacity 180ms ease-out,
-    transform 180ms ease-out,
-    filter 180ms ease-out;
+    opacity 180ms var(--ease-out),
+    transform 180ms var(--ease-out),
+    filter 180ms var(--ease-out);
 }
 
-/* Dismiss: exit is faster than entry (180 ms ease-out, scale 0.98). */
-.hud[data-visible="false"] > * {
+/* Dismiss by pointer (orb click): exit is faster than entry, 180 ms, scale 0.98. */
+.hud[data-visible="false"] > .slot {
   opacity: 0;
   transform: scale(0.98);
   pointer-events: none;
 }
-/* Outside Tauri (browser dev) the window can't hide, so keep a dimmed orb to click. */
-.hud[data-visible="false"] > .orb { opacity: 0.55; transform: none; pointer-events: auto; }
+/* Dismiss by Esc: a keyboard action, so it is instant. */
+.hud[data-visible="false"][data-exit="instant"] > .slot { transition: none; }
+/* Outside Tauri (browser dev) the window can't hide, so keep the (dimmed) orb clickable. */
+.hud[data-visible="false"] > .orb-slot { opacity: 1; transform: none; pointer-events: auto; }
 
 /* Summon by clap, a rare moment that can carry delight: JS sets "pre" for one
    frame, then "true". Never grow from scale(0). */
-.hud[data-visible="pre"] > * {
+.hud[data-visible="pre"] > .slot {
   opacity: 0;
   transform: scale(0.9);
   filter: blur(8px);
   transition: none;
 }
-.hud[data-visible="true"][data-via="clap"] > * {
+.hud[data-visible="true"][data-via="clap"] > .slot {
   transition:
     opacity var(--dur-hero) var(--ease-out),
     transform var(--dur-hero) var(--ease-out),
@@ -114,9 +119,9 @@ body {
 }
 .hud[data-visible="true"][data-via="clap"] > .panel-wrap { transition-delay: 60ms; }
 
-/* Summon by hotkey: keyboard actions are never animated (the Raycast rule). */
-.hud[data-visible="true"][data-via="hotkey"] > *,
-.hud[data-visible="true"][data-via="api"] > * { transition: none; }
+/* Summon by hotkey or API: keyboard actions are never animated (the Raycast rule). */
+.hud[data-visible="true"][data-via="hotkey"] > .slot,
+.hud[data-visible="true"][data-via="api"] > .slot { transition: none; }
 
 /* ---------- Glass panel ---------- */
 
@@ -307,9 +312,14 @@ kbd {
 /* ---------- Reduced motion: keep fades, drop movement and scale ---------- */
 
 @media (prefers-reduced-motion: reduce) {
-  .hud > *, .card, .toast { transform: none !important; filter: none !important; }
+  .slot, .card, .toast, .orb:active { transform: none !important; filter: none !important; }
   @starting-style {
     .card, .toast { transform: none; filter: none; }
   }
-  .orb[data-state="thinking"] .orb-arc { animation-duration: 3s; }
+  /* Thinking still needs to read as "busy": swap the rotation for a slow fade. */
+  .orb[data-state="thinking"] .orb-arc {
+    border-color: var(--accent);
+    animation: pulse 1.6s linear infinite alternate;
+  }
 }
+@keyframes pulse { from { opacity: 0.2; } to { opacity: 0.8; } }

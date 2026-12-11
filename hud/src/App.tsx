@@ -33,6 +33,7 @@ const TOOL_LABELS: Record<string, string> = {
 export default function App() {
   const [visible, setVisible] = useState<Visibility>("true");
   const [via, setVia] = useState<Via>("hotkey");
+  const [exit, setExit] = useState<"instant" | "animated">("animated");
   const [orb, setOrb] = useState<OrbState>("idle");
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -62,10 +63,13 @@ export default function App() {
     inputRef.current?.focus();
   }, []);
 
-  const dismiss = useCallback(() => {
+  /** Esc is a keyboard action, so it hides instantly; an orb click gets the 180 ms exit. */
+  const dismiss = useCallback((how: "key" | "pointer") => {
+    setExit(how === "key" ? "instant" : "animated");
     setVisible("false");
     setShowSettings(false);
-    window.setTimeout(hideWindow, 180);
+    if (how === "key") hideWindow();
+    else window.setTimeout(hideWindow, 180);
   }, []);
 
   const onEvent = useCallback(
@@ -163,7 +167,7 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (orb === "thinking") send({ type: "cancel" });
-        else dismiss();
+        else dismiss("key");
       }
     };
     window.addEventListener("keydown", onKey);
@@ -188,15 +192,17 @@ export default function App() {
 
   return (
     <div className={`stage${theming ? " theming" : ""}`}>
-      <div className="hud" data-visible={visible} data-via={via}>
-        <Orb
-          state={orb}
-          visible
-          dim={!isVisible}
-          onClick={() => (isVisible ? dismiss() : summon("hotkey"))}
-        />
+      <div className="hud" data-visible={visible} data-via={via} data-exit={exit}>
+        <div className="slot orb-slot">
+          <Orb
+            state={orb}
+            visible
+            dim={!isVisible}
+            onClick={() => (isVisible ? dismiss("pointer") : summon("hotkey"))}
+          />
+        </div>
 
-        <div className="panel-wrap">
+        <div className="slot panel-wrap">
           <section className="panel" aria-hidden={!isVisible}>
             <header className="panel-head">
               <span className="status-dot" data-status={status} title={`core ${status}`} />
