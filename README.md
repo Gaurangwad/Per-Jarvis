@@ -20,8 +20,8 @@ the core sends over the WebSocket. The full event protocol is at the top of
 |---|---|---|
 | 1. Foundations | core + HUD skeleton, WebSocket link, secrets in Credential Manager | ✅ done |
 | 2. Brain + HUD | Gemini → Groq → Ollama router, streaming, web search + read page, source chips, weather card | ✅ done (needs a key to try) |
-| 3. Voice + clap | clap detector, Whisper, Kokoro / edge-tts, follow-up window | ⏳ next |
-| 4. Mail + calendar | Google OAuth, email digest, free/busy booking | — |
+| 3. Voice + clap | clap detector, Whisper, Kokoro / edge-tts, follow-up window, barge-in | ✅ done (verified with injected audio; see mic note) |
+| 4. Mail + calendar | Google OAuth, email digest, free/busy booking | ⏳ next |
 | 5. Daily ops | 10:00 weather brief, Telegram pushes, task log, nightly summary | — |
 | 6. Customise + polish | full settings panel, voice picker, autostart | — |
 
@@ -53,6 +53,8 @@ cd core
 uv run python -m jarvis
 ```
 
+Flags: `--no-voice` (no mic, clap or speech), `--no-hotkey`, `--debug`.
+
 **3. Start the HUD** in a second terminal:
 
 ```powershell
@@ -63,6 +65,35 @@ npm run dev
 
 Open http://localhost:1420. `Ctrl+Alt+J` (handled by the core) summons the HUD and `Esc`
 dismisses it. Try "what's the weather?" or "latest news on Chandrayaan".
+
+## Voice
+
+- **Double-clap** (two claps within ~0.8 s) opens the HUD and listens for a question. A third
+  clap straight after cancels it. The **Mic** button in the HUD does the same without clapping.
+- Say **"vocal"** (or "voice on") to have answers spoken, sentence by sentence as they stream;
+  **"text mode"** turns it off. In voice mode Jarvis listens 8 s for a follow-up with no clap,
+  and talking over an answer stops it and listens (barge-in; headphones help).
+- **Accents:** "Jarvis, switch to Indian accent" (British, American, Indian, Chinese-accented),
+  or in Settings, with a Play sample button. British and American use Kokoro (local); Indian and
+  Hong Kong English use edge-tts (online), falling back to Kokoro offline.
+- **Calibrate the clap** once for your room (stop the core first, it holds the mic):
+
+  ```powershell
+  cd core
+  uv run python -m jarvis.audio.calibrate
+  ```
+
+  Then fine-tune with `behaviour.clap_sensitivity` (1–10) in `Documents\Jarvis\settings.json`.
+- **First use downloads models** into `Documents\Jarvis\models`: Whisper `base.en` (~145 MB,
+  Hugging Face) and Kokoro int8 + voices (~115 MB, kokoro-onnx GitHub releases). On this i5,
+  Whisper takes ~1.2 s per question once loaded and Kokoro speaks faster than real time.
+- Settings: `voice.stt` = `local` | `groq` (Groq's free Whisper, needs `GROQ_API_KEY`),
+  `voice.stt_model` = `base.en` | `small.en`, `voice.kokoro_quality` = `int8` | `fp32`,
+  `voice.barge_in`, `voice.input_device`.
+
+**Mic check:** if clapping or speaking does nothing, make sure Windows lets desktop apps use
+the mic: Settings → Privacy & security → Microphone → "Let desktop apps access your
+microphone", and that the headset isn't muted.
 
 **Tauri window** (once Rust is installed): `cd hud`, then run `npx tauri icon src-tauri/app-icon.svg`
 once and `npm run tauri dev`.
@@ -87,7 +118,7 @@ cd ..\hud
 npm run build
 ```
 
-The core tests cover provider fallback (429, mid-stream failure), the tool-call loop, the
+The core tests cover the clap detector (double clap, applause, speech rejection, cancel), speech endpointing, sentence chunking, provider fallback (429, mid-stream failure), the tool-call loop, the
 cache, commands, weather parsing, the WebSocket round trip and the origin check.
 
 ## Privacy and safety

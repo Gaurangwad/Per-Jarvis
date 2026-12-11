@@ -28,13 +28,26 @@ export interface Settings {
   brain: { providers: string[]; [k: string]: unknown };
   location: { label: string; lat: number; lon: number; timezone: string };
   look: { theme: ThemeName; orb: string; density: string; radius: number };
-  behaviour: { hotkey: string; followup_seconds: number; [k: string]: unknown };
+  behaviour: {
+    hotkey: string;
+    followup_seconds: number;
+    clap_enabled: boolean;
+    clap_sensitivity: number;
+    [k: string]: unknown;
+  };
 }
 
 export type Usage = Record<string, number>;
 
 export type CoreEvent =
-  | { type: "hello"; version: string; settings: Settings; usage: Usage; providers: string[] }
+  | {
+      type: "hello";
+      version: string;
+      settings: Settings;
+      usage: Usage;
+      providers: string[];
+      voice?: { enabled: boolean; mic: boolean };
+    }
   | { type: "summon"; via: "hotkey" | "clap" | "api" }
   | { type: "state"; value: OrbState }
   | { type: "ask"; id: string; text: string }
@@ -49,11 +62,15 @@ export type CoreEvent =
   | { type: "settings"; settings: Settings }
   | { type: "usage"; usage: Usage }
   | { type: "toast"; message: string; level: "info" | "success" | "error" }
+  | { type: "level"; value: number }
+  | { type: "dismiss" }
   | { type: "pong" };
 
 export type HudMessage =
   | { type: "ask"; text: string }
   | { type: "cancel" }
+  | { type: "listen" }
+  | { type: "voice.sample" }
   | { type: "settings.update"; patch: DeepPartial<Settings> }
   | { type: "history.clear" }
   | { type: "ping" };

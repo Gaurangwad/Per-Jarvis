@@ -11,6 +11,7 @@ ACCENTS = {
     "english": ("british", "bm_george"),
     "american": ("american", "am_michael"),
     "indian": ("indian", "en-IN-PrabhatNeural"),
+    "india": ("indian", "en-IN-PrabhatNeural"),
     "chinese": ("chinese", "en-HK-SamNeural"),
     "hong kong": ("chinese", "en-HK-SamNeural"),
 }

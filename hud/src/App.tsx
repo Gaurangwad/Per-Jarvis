@@ -39,6 +39,8 @@ export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [usage, setUsage] = useState<Usage>({});
   const [providers, setProviders] = useState<string[]>([]);
+  const [mic, setMic] = useState(false);
+  const levelRef = useRef<number | undefined>(undefined);
   const [showSettings, setShowSettings] = useState(false);
   const [draft, setDraft] = useState("");
   const [theming, setTheming] = useState(false);
@@ -79,12 +81,20 @@ export default function App() {
           setSettings(e.settings);
           setUsage(e.usage);
           setProviders(e.providers);
+          setMic(Boolean(e.voice?.mic));
+          break;
+        case "level":
+          levelRef.current = e.value;
+          break;
+        case "dismiss":
+          dismiss("pointer");
           break;
         case "summon":
           summon(e.via);
           break;
         case "state":
           setOrb(e.value);
+          if (e.value !== "listening" && e.value !== "speaking") levelRef.current = undefined;
           break;
         case "ask":
           setExchanges((xs) =>
@@ -133,10 +143,11 @@ export default function App() {
           break;
       }
     },
-    [patch, push, summon],
+    [patch, push, summon, dismiss],
   );
 
   const { status, send } = useCore(onEvent);
+  const busy = orb === "thinking" || orb === "speaking" || orb === "listening";
 
   // Theme tokens live on <html>; a short blur hides the crossfade overlap.
   const theme = settings?.look.theme ?? "arc-reactor";
@@ -166,13 +177,13 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (orb === "thinking") send({ type: "cancel" });
+        if (busy) send({ type: "cancel" });
         else dismiss("key");
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [dismiss, orb, send]);
+  }, [dismiss, busy, send]);
 
   const submit = (ev: React.FormEvent) => {
     ev.preventDefault();
@@ -187,6 +198,8 @@ export default function App() {
   };
 
   const update = (p: DeepPartial<Settings>) => send({ type: "settings.update", patch: p });
+  const placeholder =
+    orb === "listening" ? "Listening…" : orb === "speaking" ? "Speaking… (Esc to stop)" : orb === "thinking" ? "Thinking… (Esc to stop)" : "Ask Jarvis";
   const isVisible = visible !== "false";
   const latest = exchanges[exchanges.length - 1];
 
@@ -196,6 +209,7 @@ export default function App() {
         <div className="slot orb-slot">
           <Orb
             state={orb}
+            levelRef={levelRef}
             visible
             dim={!isVisible}
             onClick={() => (isVisible ? dismiss("pointer") : summon("hotkey"))}
@@ -221,6 +235,8 @@ export default function App() {
                 usage={usage}
                 providers={providers}
                 update={update}
+                mic={mic}
+                playSample={() => send({ type: "voice.sample" })}
                 clearHistory={() => {
                   send({ type: "history.clear" });
                   setExchanges([]);
@@ -268,10 +284,21 @@ export default function App() {
                 autoFocus
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder={orb === "thinking" ? "Thinking… (Esc to stop)" : "Ask Jarvis"}
+                placeholder={placeholder}
                 aria-label="Ask Jarvis"
               />
-              {orb === "thinking" ? (
+              {mic && !busy && (
+                <button
+                  type="button"
+                  className="btn icon"
+                  onClick={() => send({ type: "listen" })}
+                  aria-label="Speak a question"
+                  title="Speak a question"
+                >
+                  Mic
+                </button>
+              )}
+              {busy ? (
                 <button type="button" className="btn" onClick={() => send({ type: "cancel" })}>
                   Stop
                 </button>

@@ -3,8 +3,9 @@ import type { OrbState } from "../lib/protocol";
 
 interface Props {
   state: OrbState;
-  /** 0..1, mic level while listening or TTS level while speaking (phase 3). */
-  level?: number;
+  /** Live 0..1 level (mic while listening, voice while speaking). A ref, so
+   *  30 Hz updates never re-render React; undefined = synthetic motion. */
+  levelRef?: React.RefObject<number | undefined>;
   visible: boolean;
   dim?: boolean;
   onClick?: () => void;
@@ -16,12 +17,12 @@ const STIFFNESS = 180;
 const DAMPING = 18;
 
 /** The one always-visible element. Canvas runs only while the HUD is visible. */
-export function Orb({ state, level, visible, dim, onClick }: Props) {
+export function Orb({ state, levelRef: externalLevel, visible, dim, onClick }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stateRef = useRef(state);
-  const levelRef = useRef(level);
+  const fallbackLevel = useRef<number | undefined>(undefined);
+  const levelRef = externalLevel ?? fallbackLevel;
   stateRef.current = state;
-  levelRef.current = level;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -48,8 +49,9 @@ export function Orb({ state, level, visible, dim, onClick }: Props) {
       const s = stateRef.current;
 
       // Target level: real level if we have one, otherwise a gentle synthetic one.
-      let target = levelRef.current ?? 0;
-      if (levelRef.current === undefined) {
+      const live = s === "listening" || s === "speaking" ? levelRef.current : undefined;
+      let target = live ?? 0;
+      if (live === undefined) {
         if (s === "idle") target = 0.08 + 0.04 * Math.sin(t * 1.6);
         else if (s === "listening") target = 0.3 + 0.2 * Math.abs(Math.sin(t * 5.3) * Math.sin(t * 2.1));
         else if (s === "speaking") target = 0.35 + 0.35 * Math.abs(Math.sin(t * 7.1) * Math.cos(t * 3.7));

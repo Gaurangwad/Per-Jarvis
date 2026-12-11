@@ -16,9 +16,11 @@ Core -> HUD events
   settings   {settings}
   usage      {usage}
   toast      {message, level}
+  level      {value}                 mic level while listening / voice level while speaking (0..1)
+  dismiss    {}                      a third clap withdrew the wake
 
 HUD -> core
-  ask {text} | cancel | settings.update {patch} | history.clear | ping
+  ask {text} | cancel | listen | voice.sample | settings.update {patch} | history.clear | ping
 """
 
 from __future__ import annotations
@@ -54,6 +56,8 @@ ALLOWED_ORIGINS = {
 class Hub:
     def __init__(self) -> None:
         self.clients: set[WebSocket] = set()
+        # In-process subscribers (the voice engine speaks streamed answers).
+        self.listeners: list = []
 
     async def broadcast(self, event: dict[str, Any]) -> None:
         dead = []
@@ -64,6 +68,11 @@ class Hub:
                 dead.append(ws)
         for ws in dead:
             self.clients.discard(ws)
+        for listener in list(self.listeners):
+            try:
+                await listener(event)
+            except Exception:
+                log.exception("hub listener failed")
 
 
 class Core:
@@ -76,6 +85,7 @@ class Core:
                            providers_factory=providers_factory)
         self.current: asyncio.Task | None = None
         self.hotkey: GlobalHotkey | None = None
+        self.voice = None  # VoiceEngine, started by the app lifespan when enabled
 
     def hello(self) -> dict[str, Any]:
         return {
@@ -84,6 +94,7 @@ class Core:
             "settings": self.settings.get(),
             "usage": self.store.usage_today(),
             "providers": [p.name for p in build_providers(self.settings.get())],
+            "voice": {"enabled": self.voice is not None, "mic": bool(self.voice and self.voice.mic_ok)},
         }
 
     async def summon(self, via: str) -> None:
@@ -98,16 +109,28 @@ class Core:
         elif kind == "cancel":
             if self.current and not self.current.done():
                 self.current.cancel()
+            if self.voice:
+                self.voice.stop_speaking()
+        elif kind == "listen":
+            if self.voice:
+                self.voice.listen(6.0)
+            else:
+                await self.hub.broadcast({"type": "toast", "message": "Voice is off (core started with --no-voice)", "level": "error"})
+        elif kind == "voice.sample":
+            if self.voice:
+                self.voice.say_now("Good evening. Jarvis here, all systems nominal.")
         elif kind == "settings.update":
             patch = msg.get("patch")
             if isinstance(patch, dict):
                 new = self.settings.update(patch)
+                if self.voice:
+                    self.voice.reload_settings()
                 await self.hub.broadcast({"type": "settings", "settings": new})
         elif kind == "history.clear":
             self.store.clear_history()
             await self.hub.broadcast({"type": "toast", "message": "Conversation cleared", "level": "info"})
 
-    async def start_ask(self, text: str) -> None:
+    async def start_ask(self, text: str, spoken: bool = False) -> None:
         if self.current and not self.current.done():
             self.current.cancel()
         self.current = asyncio.create_task(self._ask(text))
@@ -121,6 +144,8 @@ class Core:
         if cmd:
             if cmd.patch:
                 new = self.settings.update(cmd.patch)
+                if self.voice:
+                    self.voice.reload_settings()
                 await emit({"type": "settings", "settings": new})
             if cmd.clear_history:
                 self.store.clear_history()
@@ -140,11 +165,12 @@ class Core:
             log.exception("ask failed")
             await emit({"type": "error", "id": ask_id, "message": f"Something broke: {exc}"})
         finally:
-            await emit({"type": "state", "value": "idle"})
+            if not (self.voice and self.voice.busy):  # the voice engine owns the state while speaking
+                await emit({"type": "state", "value": "idle"})
             await emit({"type": "usage", "usage": self.store.usage_today()})
 
 
-def create_app(core: Core | None = None, enable_hotkey: bool = True) -> FastAPI:
+def create_app(core: Core | None = None, enable_hotkey: bool = True, enable_voice: bool = False) -> FastAPI:
     core = core or Core()
 
     @asynccontextmanager
@@ -154,9 +180,16 @@ def create_app(core: Core | None = None, enable_hotkey: bool = True) -> FastAPI:
             spec = core.settings.get()["behaviour"]["hotkey"]
             core.hotkey = GlobalHotkey(spec, lambda: loop.create_task(core.summon("hotkey")), loop)
             core.hotkey.start()
+        if enable_voice:
+            from .voice.engine import VoiceEngine
+
+            core.voice = VoiceEngine(core, asyncio.get_running_loop())
+            core.voice.start()
         yield
         if core.hotkey:
             core.hotkey.stop()
+        if core.voice:
+            core.voice.stop()
 
     app = FastAPI(title="Jarvis core", version=__version__, lifespan=lifespan)
     app.state.core = core

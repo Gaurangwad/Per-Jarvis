@@ -7,16 +7,25 @@ const THEMES: { id: ThemeName; label: string; swatch: string }[] = [
   { id: "daylight", label: "Daylight", swatch: "oklch(0.58 0.15 250)" },
 ];
 
+const ACCENTS: { id: string; label: string; voice: string }[] = [
+  { id: "british", label: "British", voice: "bm_george" },
+  { id: "american", label: "American", voice: "am_michael" },
+  { id: "indian", label: "Indian", voice: "en-IN-PrabhatNeural" },
+  { id: "chinese", label: "Chinese-accented", voice: "en-HK-SamNeural" },
+];
+
 interface Props {
   settings: Settings;
   usage: Usage;
   providers: string[];
   update: (patch: DeepPartial<Settings>) => void;
+  mic: boolean;
+  playSample: () => void;
   clearHistory: () => void;
 }
 
 /** Phase 1-2 subset of the settings panel. Phase 6 adds orb style, voices, etc. */
-export function SettingsPanel({ settings, usage, providers, update, clearHistory }: Props) {
+export function SettingsPanel({ settings, usage, providers, update, clearHistory, mic, playSample }: Props) {
   return (
     <div className="settings">
       <h3>Theme</h3>
@@ -32,6 +41,23 @@ export function SettingsPanel({ settings, usage, providers, update, clearHistory
             {t.label}
           </button>
         ))}
+      </div>
+
+      <h3>Voice</h3>
+      <div className="row">
+        {ACCENTS.map((a) => (
+          <button
+            key={a.id}
+            className="btn"
+            aria-pressed={settings.voice.accent === a.id}
+            onClick={() => update({ voice: { accent: a.id, voice: a.voice } })}
+          >
+            {a.label}
+          </button>
+        ))}
+        <button className="btn" onClick={playSample}>
+          Play sample
+        </button>
       </div>
 
       <h3>Behaviour</h3>
@@ -58,6 +84,14 @@ export function SettingsPanel({ settings, usage, providers, update, clearHistory
           }
         >
           Density: {settings.look.density}
+        </button>
+        <button
+          className="btn"
+          aria-pressed={settings.behaviour.clap_enabled}
+          disabled={!mic}
+          onClick={() => update({ behaviour: { clap_enabled: !settings.behaviour.clap_enabled } })}
+        >
+          Clap wake: {mic ? (settings.behaviour.clap_enabled ? "on" : "off") : "no mic"}
         </button>
         <button className="btn" onClick={clearHistory}>
           Clear conversation

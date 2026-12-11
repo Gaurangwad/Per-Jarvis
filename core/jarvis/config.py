@@ -30,7 +30,13 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "accent": "british",  # british | american | indian | chinese
         "voice": "bm_george",
         "speed": 1.0,
+        "stt": "local",  # local (faster-whisper) | groq
+        "stt_model": "base.en",  # base.en (quick) | small.en (accurate)
+        "kokoro_quality": "int8",  # int8 (fast) | fp32
+        "barge_in": True,
+        "input_device": None,
     },
+    "clap": {},  # thresholds written by `python -m jarvis.audio.calibrate`
     "brain": {
         "providers": ["gemini", "groq", "ollama"],
         "gemini_model": "gemini-flash-latest",
@@ -53,6 +59,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     },
     "behaviour": {
         "hotkey": "Ctrl+Alt+J",
+        "clap_enabled": True,
+        "clap_sensitivity": 5,  # 1..10
         "followup_seconds": 8,
         "morning_brief": "10:00",
         "nightly_summary": "21:00",

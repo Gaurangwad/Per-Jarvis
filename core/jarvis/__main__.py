@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 
 import uvicorn
 
@@ -16,6 +17,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Jarvis Jr. Pro Max core service")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--no-hotkey", action="store_true", help="don't register Ctrl+Alt+J")
+    parser.add_argument("--no-voice", action="store_true", help="no mic, clap wake or speech")
     parser.add_argument("--debug", action="store_true")
     args = parser.parse_args()
 
@@ -27,7 +29,8 @@ def main() -> None:
 
     from .server import create_app
 
-    app = create_app(enable_hotkey=not args.no_hotkey)
+    os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+    app = create_app(enable_hotkey=not args.no_hotkey, enable_voice=not args.no_voice)
     # Bind to loopback only: the core is never reachable from the network.
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 
