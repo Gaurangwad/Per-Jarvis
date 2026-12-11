@@ -37,6 +37,16 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "input_device": None,
     },
     "clap": {},  # thresholds written by `python -m jarvis.audio.calibrate`
+    "mail": {
+        "summarizer": "local",  # local (Ollama, else rules; mail never leaves the laptop) | gemini
+        "hours": 24,
+    },
+    "calendar": {
+        "work_start": "09:30",
+        "work_end": "18:30",
+        "workdays": [0, 1, 2, 3, 4],  # Mon-Fri
+        "default_minutes": 30,
+    },
     "brain": {
         "providers": ["gemini", "groq", "ollama"],
         "gemini_model": "gemini-flash-latest",

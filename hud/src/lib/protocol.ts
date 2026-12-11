@@ -28,6 +28,7 @@ export interface Settings {
   brain: { providers: string[]; [k: string]: unknown };
   location: { label: string; lat: number; lon: number; timezone: string };
   look: { theme: ThemeName; orb: string; density: string; radius: number };
+  mail?: { summarizer: "local" | "gemini"; hours?: number };
   behaviour: {
     hotkey: string;
     followup_seconds: number;
@@ -47,6 +48,7 @@ export type CoreEvent =
       usage: Usage;
       providers: string[];
       voice?: { enabled: boolean; mic: boolean };
+      google?: { client: boolean; signed_in: boolean };
     }
   | { type: "summon"; via: "hotkey" | "clap" | "api" }
   | { type: "state"; value: OrbState }
@@ -71,6 +73,10 @@ export type HudMessage =
   | { type: "cancel" }
   | { type: "listen" }
   | { type: "voice.sample" }
+  | { type: "booking.choose"; proposal: string; index: number }
+  | { type: "booking.confirm"; proposal: string }
+  | { type: "booking.cancel"; proposal: string }
+  | { type: "google.auth" }
   | { type: "settings.update"; patch: DeepPartial<Settings> }
   | { type: "history.clear" }
   | { type: "ping" };

@@ -323,3 +323,19 @@ kbd {
   }
 }
 @keyframes pulse { from { opacity: 0.2; } to { opacity: 0.8; } }
+
+/* ---------- Mail + calendar cards ---------- */
+
+.card.list { display: grid; gap: 4px; }
+.list-head { font-size: 13px; margin-bottom: 4px; }
+.list-day { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); margin-top: 6px; }
+.list-row { display: flex; align-items: baseline; gap: 10px; font-size: 13.5px; min-height: 24px; }
+.list-row .when { color: var(--text-dim); font-size: 12px; min-width: 64px; }
+.list-row .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-promotions .what { color: var(--text-dim); }
+.row.actions { margin-top: 10px; }
+.card .sub { color: var(--text-dim); font-size: 12px; }
+.card.invite { border-color: oklch(from var(--accent) l c h / 0.45); }
+.card.booked { border-color: oklch(0.8 0.17 150 / 0.5); }
+.draft { margin: 8px 0 0; font-size: 13px; user-select: text; }
+.btn:disabled { opacity: 0.5; cursor: default; transform: none; }

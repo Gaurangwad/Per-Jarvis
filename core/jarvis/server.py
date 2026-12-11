@@ -21,6 +21,10 @@ Core -> HUD events
 
 HUD -> core
   ask {text} | cancel | listen | voice.sample | settings.update {patch} | history.clear | ping
+  booking.choose {proposal, index} | booking.confirm {proposal} | booking.cancel {proposal}
+  google.auth                       run the Google sign-in in the browser
+
+Card kinds: weather, meetings, digest, email, slots, invite, booked, draft, google_auth
 """
 
 from __future__ import annotations
@@ -35,11 +39,16 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 from . import __version__
 from .brain import AllProvidersFailed, Brain, build_providers
+from .cal.booking import Scheduler
 from .commands import match_command
 from .config import Settings
+from .google.api import GoogleAPI
+from .google.auth import GoogleAuth, NeedsGoogleAuth
 from .hotkey import GlobalHotkey
+from .mail.intents import match_booking, match_mail
 from .store import Store
 from .tools import default_tools
+from .tools.google_tools import google_tools, run_digest, run_read_from
 
 log = logging.getLogger("jarvis")
 
@@ -77,12 +86,15 @@ class Hub:
 
 class Core:
     def __init__(self, settings: Settings | None = None, store: Store | None = None,
-                 providers_factory=build_providers) -> None:
+                 providers_factory=build_providers, google_api: GoogleAPI | None = None) -> None:
         self.settings = settings or Settings()
         self.store = store or Store()
         self.hub = Hub()
-        self.brain = Brain(self.settings.get, self.store, default_tools(self.settings.get),
-                           providers_factory=providers_factory)
+        self.google_auth = GoogleAuth()
+        self.google = google_api or GoogleAPI(self.google_auth.access_token)
+        self.scheduler = Scheduler(self.google, self.settings.get, self.store)
+        tools = default_tools(self.settings.get) + google_tools(self)
+        self.brain = Brain(self.settings.get, self.store, tools, providers_factory=providers_factory)
         self.current: asyncio.Task | None = None
         self.hotkey: GlobalHotkey | None = None
         self.voice = None  # VoiceEngine, started by the app lifespan when enabled
@@ -95,6 +107,7 @@ class Core:
             "usage": self.store.usage_today(),
             "providers": [p.name for p in build_providers(self.settings.get())],
             "voice": {"enabled": self.voice is not None, "mic": bool(self.voice and self.voice.mic_ok)},
+            "google": {"client": GoogleAuth.has_client(), "signed_in": GoogleAuth.signed_in()},
         }
 
     async def summon(self, via: str) -> None:
@@ -126,6 +139,17 @@ class Core:
                 if self.voice:
                     self.voice.reload_settings()
                 await self.hub.broadcast({"type": "settings", "settings": new})
+        elif kind in ("booking.choose", "booking.confirm", "booking.cancel"):
+            # A click is user input, so it goes through the same local path as typing it.
+            proposal = msg.get("proposal")
+            if proposal in self.scheduler.proposals:
+                self.scheduler.latest = proposal
+            text = {"booking.confirm": "confirm", "booking.cancel": "cancel"}.get(kind)
+            if kind == "booking.choose":
+                text = f"option {int(msg.get('index', 0)) + 1}"
+            await self.start_ask(text)
+        elif kind == "google.auth":
+            asyncio.create_task(self._google_sign_in())
         elif kind == "history.clear":
             self.store.clear_history()
             await self.hub.broadcast({"type": "toast", "message": "Conversation cleared", "level": "info"})
@@ -155,6 +179,8 @@ class Core:
 
         await emit({"type": "state", "value": "thinking"})
         try:
+            if await self._local(text, ask_id):
+                return
             await self.brain.ask(text, emit, ask_id=ask_id)
         except asyncio.CancelledError:
             await emit({"type": "done", "id": ask_id, "provider": "cancelled"})
@@ -168,6 +194,64 @@ class Core:
             if not (self.voice and self.voice.busy):  # the voice engine owns the state while speaking
                 await emit({"type": "state", "value": "idle"})
             await emit({"type": "usage", "usage": self.store.usage_today()})
+
+
+    async def _local(self, text: str, ask_id: str) -> bool:
+        """Mail (kept off the cloud brain) and booking replies (only the user can confirm)."""
+        emit = self.hub.broadcast
+        reply, card, toast, remember = None, None, None, True
+
+        booking = match_booking(text) if self.scheduler.pending() else None
+        mail = None if booking else match_mail(text)
+        if not (booking or mail):
+            return False
+        try:
+            if booking and booking.kind == "pick":
+                result = self.scheduler.choose(booking.option - 1)
+                card = result.card
+                c = result.content
+                reply = c.get("error") or f"{c['slot']} with {c['with']}. Say confirm to book it, or cancel."
+            elif booking and booking.kind == "confirm":
+                reply, data = await self.scheduler.confirm()
+                if data:
+                    card = {"kind": "booked", "data": data}
+                    toast = ("Meeting booked", "success")
+            elif booking and booking.kind == "cancel":
+                reply = self.scheduler.cancel()
+            elif mail and mail.kind == "digest":
+                reply, card = await run_digest(self, mail.hours)
+                remember = False  # mail text never goes into history the cloud brain sees
+            elif mail and mail.kind == "read_from":
+                reply, card = await run_read_from(self, mail.who or "")
+                remember = False
+        except NeedsGoogleAuth as exc:
+            reply = f"{exc} Use the Connect Google button."
+            card = {"kind": "google_auth", "data": {"message": str(exc)}}
+            remember = False
+
+        if card:
+            await emit({"type": "card", "id": ask_id, **card})
+        await emit({"type": "token", "id": ask_id, "text": reply or ""})
+        await emit({"type": "done", "id": ask_id, "provider": "local"})
+        if toast:
+            await emit({"type": "toast", "message": toast[0], "level": toast[1]})
+        if remember:
+            self.store.add_message("user", text)
+            self.store.add_message("assistant", reply or "")
+        else:
+            self.store.add_message("user", text)
+            self.store.add_message("assistant", "(Shown on screen; mail content kept on the laptop.)")
+        return True
+
+    async def _google_sign_in(self) -> None:
+        await self.hub.broadcast({"type": "toast", "message": "Opening Google sign-in in your browser…", "level": "info"})
+        try:
+            await asyncio.to_thread(self.google_auth.sign_in)
+        except Exception as exc:
+            await self.hub.broadcast({"type": "toast", "message": f"Google sign-in failed: {exc}", "level": "error"})
+            return
+        await self.hub.broadcast({"type": "toast", "message": "Google connected", "level": "success"})
+        await self.hub.broadcast(self.hello())
 
 
 def create_app(core: Core | None = None, enable_hotkey: bool = True, enable_voice: bool = False) -> FastAPI:

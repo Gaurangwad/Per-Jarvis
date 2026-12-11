@@ -40,6 +40,7 @@ export default function App() {
   const [usage, setUsage] = useState<Usage>({});
   const [providers, setProviders] = useState<string[]>([]);
   const [mic, setMic] = useState(false);
+  const [google, setGoogle] = useState({ client: false, signed_in: false });
   const levelRef = useRef<number | undefined>(undefined);
   const [showSettings, setShowSettings] = useState(false);
   const [draft, setDraft] = useState("");
@@ -82,6 +83,7 @@ export default function App() {
           setUsage(e.usage);
           setProviders(e.providers);
           setMic(Boolean(e.voice?.mic));
+          setGoogle(e.google ?? { client: false, signed_in: false });
           break;
         case "level":
           levelRef.current = e.value;
@@ -236,6 +238,8 @@ export default function App() {
                 providers={providers}
                 update={update}
                 mic={mic}
+                google={google}
+                connectGoogle={() => send({ type: "google.auth" })}
                 playSample={() => send({ type: "voice.sample" })}
                 clearHistory={() => {
                   send({ type: "history.clear" });
@@ -259,7 +263,7 @@ export default function App() {
                         {n}
                       </div>
                     ))}
-                    <Cards cards={x.cards} />
+                    <Cards cards={x.cards} act={send} />
                     {x.answer && (
                       <div className="answer">
                         <Markdown>{x.answer}</Markdown>

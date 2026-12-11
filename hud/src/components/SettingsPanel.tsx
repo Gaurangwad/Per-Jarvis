@@ -20,12 +20,14 @@ interface Props {
   providers: string[];
   update: (patch: DeepPartial<Settings>) => void;
   mic: boolean;
+  google: { client: boolean; signed_in: boolean };
+  connectGoogle: () => void;
   playSample: () => void;
   clearHistory: () => void;
 }
 
 /** Phase 1-2 subset of the settings panel. Phase 6 adds orb style, voices, etc. */
-export function SettingsPanel({ settings, usage, providers, update, clearHistory, mic, playSample }: Props) {
+export function SettingsPanel({ settings, usage, providers, update, clearHistory, mic, playSample, google, connectGoogle }: Props) {
   return (
     <div className="settings">
       <h3>Theme</h3>
@@ -95,6 +97,27 @@ export function SettingsPanel({ settings, usage, providers, update, clearHistory
         </button>
         <button className="btn" onClick={clearHistory}>
           Clear conversation
+        </button>
+      </div>
+
+      <h3>Google</h3>
+      <div className="row">
+        {google.client ? (
+          <button className="btn" onClick={connectGoogle}>
+            {google.signed_in ? "Signed in · sign in again" : "Connect Google"}
+          </button>
+        ) : (
+          <span className="sub">
+            Not set up. Run <code className="mono">uv run python -m jarvis.google.auth setup client_secret.json</code>
+          </span>
+        )}
+        <button
+          className="btn"
+          aria-pressed={settings.mail?.summarizer === "gemini"}
+          onClick={() => update({ mail: { summarizer: settings.mail?.summarizer === "gemini" ? "local" : "gemini" } })}
+          title="Local keeps email text on this laptop"
+        >
+          Mail summaries: {settings.mail?.summarizer === "gemini" ? "Gemini" : "on this laptop"}
         </button>
       </div>
 

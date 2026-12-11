@@ -42,6 +42,8 @@ SETUP_HINT = (
 )
 KEY_NAMES = {"gemini": "GEMINI_API_KEY", "groq": "GROQ_API_KEY"}
 
+CACHEABLE_TOOLS = {"web_search", "read_page"}
+
 # Errors that mean "try the next provider".
 FALLBACK_ERRORS = (
     openai.RateLimitError,
@@ -158,11 +160,14 @@ class Brain:
         for i, provider in enumerate(providers):
             sources: list[dict[str, str]] = []
             streamed = False
+            cacheable = True  # personal data (calendar, mail, weather now) goes stale: don't cache it
 
             async def tracking_emit(event: dict[str, Any]) -> None:
-                nonlocal streamed
+                nonlocal streamed, cacheable
                 if event["type"] == "token":
                     streamed = True
+                elif event["type"] == "tool" and event["name"] not in CACHEABLE_TOOLS:
+                    cacheable = False
                 elif event["type"] == "sources":
                     sources.extend(event["items"])
                 await emit(event)
@@ -183,7 +188,8 @@ class Brain:
                 continue
 
             await emit({"type": "done", "id": ask_id, "provider": provider.name})
-            self.cache.put(cache_key, text, _dedupe(sources))
+            if cacheable:
+                self.cache.put(cache_key, text, _dedupe(sources))
             self._remember(question, text)
             return text
 

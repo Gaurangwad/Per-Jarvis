@@ -21,8 +21,8 @@ the core sends over the WebSocket. The full event protocol is at the top of
 | 1. Foundations | core + HUD skeleton, WebSocket link, secrets in Credential Manager | ✅ done |
 | 2. Brain + HUD | Gemini → Groq → Ollama router, streaming, web search + read page, source chips, weather card | ✅ done (needs a key to try) |
 | 3. Voice + clap | clap detector, Whisper, Kokoro / edge-tts, follow-up window, barge-in | ✅ done (verified with injected audio; see mic note) |
-| 4. Mail + calendar | Google OAuth, email digest, free/busy booking | ⏳ next |
-| 5. Daily ops | 10:00 weather brief, Telegram pushes, task log, nightly summary | — |
+| 4. Mail + calendar | Google OAuth, email digest, free/busy booking with confirm | ✅ built (tested against a fake Google; needs your Google Cloud client to go live) |
+| 5. Daily ops | 10:00 weather brief, Telegram pushes, task log, nightly summary | ⏳ next |
 | 6. Customise + polish | full settings panel, voice picker, autostart | — |
 
 Already there ahead of schedule: local commands (`vocal`, `text mode`, `wit on/off`,
@@ -109,6 +109,42 @@ On this laptop Smart App Control / Application Control blocks unsigned executabl
   compiled (unsigned) HUD exe would likely be blocked too. Until that's sorted, the HUD runs in
   the browser.
 
+## Mail + calendar (Google)
+
+One-time setup in [Google Cloud Console](https://console.cloud.google.com/), signed in as you.
+It's free; never add billing.
+
+1. Create a project (e.g. "Jarvis"). **APIs & Services → Library**: enable **Gmail API**,
+   **Google Calendar API** and **People API**.
+2. **OAuth consent screen** (Google Auth Platform): User type **External**, publishing status
+   **Testing**, and add yourself under **Test users**.
+3. **Data access → Add scopes**: `gmail.readonly`, `calendar.events`, `calendar.freebusy`,
+   `contacts.readonly`, `contacts.other.readonly`.
+4. **Clients → Create client → Desktop app**. Download the JSON.
+5. Save it into Credential Manager and sign in (a browser tab opens):
+
+```powershell
+cd core
+uv run python -m jarvis.google.auth setup C:\Users\you\Downloads\client_secret_XXXX.json
+```
+
+Then delete the downloaded JSON. `... jarvis.google.auth status` checks the sign-in. Testing-mode
+sign-ins expire every 7 days; Jarvis then shows a **Connect Google** button (also in Settings).
+
+What it can do:
+
+- "Summarise my email" / "check my email from the last 3 days": unread mail grouped into
+  needs a reply / FYI / promotions. "Read the one from Priya": that thread, summarised.
+- "What's next?": today's and tomorrow's events with **Join** links.
+- "Schedule 30 minutes with Rahul this week": finds Rahul's address in your contacts, checks
+  both calendars' free/busy inside working hours (09:30–18:30, Mon–Fri; change under
+  `calendar` in `settings.json`), offers three spread-out slots, shows an invite card, and books
+  **only when you say or click "confirm"**. If Rahul's calendar is private, you get a draft
+  message with your free slots to send yourself.
+
+Why contacts scopes: the plan lists only mail and calendar scopes, but finding "Rahul"'s email
+address needs read-only contacts access. Without them, give an email address instead of a name.
+
 ## Tests
 
 ```powershell
@@ -119,7 +155,9 @@ npm run build
 ```
 
 The core tests cover the clap detector (double clap, applause, speech rejection, cancel), speech endpointing, sentence chunking, provider fallback (429, mid-stream failure), the tool-call loop, the
-cache, commands, weather parsing, the WebSocket round trip and the origin check.
+cache, commands, weather parsing, the WebSocket round trip and the origin check, free-slot
+finding, the email digest rules, mail and booking phrases, and that a meeting is booked only
+after the user's confirm (against a fake Google).
 
 ## Privacy and safety
 
@@ -128,6 +166,11 @@ cache, commands, weather parsing, the WebSocket round trip and the origin check.
 - Settings, history, the task log and daily summaries live in `Documents\Jarvis`
   (`JARVIS_DATA_DIR` overrides this).
 - Secrets live in Windows Credential Manager via `keyring`.
-- Later phases use least-privilege Google scopes (`gmail.readonly`, calendar events and
-  free/busy), summarise email bodies with the local model by default, and never send mail.
-  Booking a meeting always needs a "confirm".
+- Google access is least-privilege: mail is read-only, and Jarvis can't send, delete or label
+  anything. The OAuth client and refresh token sit in Credential Manager, never in files.
+- Email stays on the laptop: mail requests are handled locally, never by Gemini. With Ollama
+  running, the local model writes the summaries; without it, simple rules group the mail. Email
+  text is never stored in the chat history the cloud brain sees. You can opt in to Gemini
+  summaries in Settings.
+- Booking needs you: the cloud model has no tool that books. It can only propose slots. "confirm"
+  is matched on the laptop from your own words or click, and books exactly once.
