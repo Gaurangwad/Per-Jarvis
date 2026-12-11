@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from conftest import _Stream, chunk, make_provider
+from jarvis.commands import match_command
+from jarvis.hotkey import MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, parse_hotkey
+from jarvis.server import Core, create_app
+from jarvis.tools.weather import summarise_forecast
+
+
+def test_commands():
+    assert match_command("Vocal").patch == {"voice": {"mode": "vocal"}}
+    assert match_command("Jarvis, text mode.").patch == {"voice": {"mode": "text"}}
+    r = match_command("Jarvis, switch to Indian accent")
+    assert r.patch == {"voice": {"accent": "indian", "voice": "en-IN-PrabhatNeural"}}
+    assert match_command("new chat").clear_history
+    assert match_command("what's the weather") is None
+
+
+def test_parse_hotkey():
+    assert parse_hotkey("Ctrl+Alt+J") == (MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, ord("J"))
+    with pytest.raises(ValueError):
+        parse_hotkey("Ctrl+Alt")
+
+
+def test_summarise_forecast_picks_peak_rain():
+    data = {
+        "current": {"time": "2026-12-11T10:00", "temperature_2m": 24.4,
+                    "apparent_temperature": 25.1, "weather_code": 2},
+        "daily": {"time": ["2026-12-11"], "temperature_2m_max": [28.6], "temperature_2m_min": [17.2]},
+        "hourly": {
+            "time": ["2026-12-11T08:00", "2026-12-11T12:00", "2026-12-11T16:00", "2026-12-12T16:00"],
+            "precipitation_probability": [90, 20, 70, 100],
+        },
+    }
+    card = summarise_forecast(data, "Bengaluru")
+    assert card["temperature"] == 24 and card["high"] == 29 and card["low"] == 17
+    assert card["conditions"] == "partly cloudy"
+    # 08:00 is in the past and tomorrow doesn't count.
+    assert card["rain_chance"] == 70 and card["rain_time"] == "4 pm" and card["umbrella"]
+
+
+def test_websocket_round_trip(tmp_env):
+    settings, store = tmp_env
+    provider = make_provider("gemini", [_Stream([chunk("Hi from "), chunk("Jarvis")])])
+    core = Core(settings, store, providers_factory=lambda s: [provider])
+    app = create_app(core, enable_hotkey=False)
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws") as ws:
+            assert ws.receive_json()["type"] == "hello"
+            ws.send_json({"type": "ask", "text": "hello"})
+            events = []
+            while True:
+                e = ws.receive_json()
+                events.append(e)
+                if e["type"] == "usage":
+                    break
+            types = [e["type"] for e in events]
+            assert types[0] == "ask" and "done" in types
+            assert "".join(e["text"] for e in events if e["type"] == "token") == "Hi from Jarvis"
+
+            ws.send_json({"type": "ask", "text": "vocal"})
+            events = [ws.receive_json() for _ in range(4)]
+            assert any(e["type"] == "settings" and e["settings"]["voice"]["mode"] == "vocal" for e in events)
+
+
+def test_websocket_rejects_foreign_origin(tmp_env):
+    settings, store = tmp_env
+    app = create_app(Core(settings, store, providers_factory=lambda s: []), enable_hotkey=False)
+    with TestClient(app) as client:
+        with pytest.raises(Exception):
+            with client.websocket_connect("/ws", headers={"origin": "https://evil.example"}) as ws:
+                ws.receive_json()

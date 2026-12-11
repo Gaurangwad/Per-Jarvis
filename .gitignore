@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# Node / HUD
+node_modules/
+hud/dist/
+hud/src-tauri/target/
+hud/src-tauri/gen/
+
+# Secrets and personal data never live here, but just in case
+.env
+.env.*
+*.db
+settings.json
+token*.json
+credentials*.json
+
+# Local tooling
+.claude/settings.local.json
+*.tsbuildinfo

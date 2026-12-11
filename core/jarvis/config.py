@@ -1,0 +1,100 @@
+"""Paths and user settings.
+
+Everything the user owns (settings, logs, history, daily summaries) lives in
+Documents\\Jarvis, never in the project folder. Secrets live in Windows
+Credential Manager (see secrets.py), never in settings.json.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import threading
+from pathlib import Path
+from typing import Any
+
+
+def data_dir() -> Path:
+    override = os.environ.get("JARVIS_DATA_DIR")
+    base = Path(override) if override else Path.home() / "Documents" / "Jarvis"
+    base.mkdir(parents=True, exist_ok=True)
+    (base / "daily").mkdir(exist_ok=True)
+    return base
+
+
+DEFAULT_SETTINGS: dict[str, Any] = {
+    "persona": {"wit": True},
+    "voice": {
+        "mode": "text",  # "text" | "vocal"
+        "accent": "british",  # british | american | indian | chinese
+        "voice": "bm_george",
+        "speed": 1.0,
+    },
+    "brain": {
+        "providers": ["gemini", "groq", "ollama"],
+        "gemini_model": "gemini-flash-latest",
+        "groq_model": "llama-3.3-70b-versatile",
+        "ollama_model": "llama3.2:3b",
+        "history_turns": 20,
+        "max_tool_rounds": 5,
+    },
+    "location": {
+        "label": "Bengaluru",
+        "lat": 12.97,
+        "lon": 77.59,
+        "timezone": "Asia/Kolkata",
+    },
+    "look": {
+        "theme": "arc-reactor",  # arc-reactor | mark-42 | stealth | daylight
+        "orb": "rings",  # rings | particles | waveform
+        "density": "comfortable",
+        "radius": 16,
+    },
+    "behaviour": {
+        "hotkey": "Ctrl+Alt+J",
+        "followup_seconds": 8,
+        "morning_brief": "10:00",
+        "nightly_summary": "21:00",
+    },
+}
+
+
+def _deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
+    out = copy.deepcopy(base)
+    for key, value in patch.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _deep_merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+class Settings:
+    """settings.json with defaults filled in. Thread-safe, saved on every update."""
+
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = path or data_dir() / "settings.json"
+        self._lock = threading.Lock()
+        self._data = self._load()
+
+    def _load(self) -> dict[str, Any]:
+        if self.path.exists():
+            try:
+                stored = json.loads(self.path.read_text(encoding="utf-8"))
+                return _deep_merge(DEFAULT_SETTINGS, stored)
+            except (OSError, json.JSONDecodeError):
+                pass
+        return copy.deepcopy(DEFAULT_SETTINGS)
+
+    def get(self) -> dict[str, Any]:
+        with self._lock:
+            return copy.deepcopy(self._data)
+
+    def update(self, patch: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            self._data = _deep_merge(self._data, patch)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self._data, indent=2), encoding="utf-8")
+            tmp.replace(self.path)
+            return copy.deepcopy(self._data)

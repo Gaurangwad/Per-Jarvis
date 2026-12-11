@@ -1,0 +1,62 @@
+/* Design tokens. Themes only swap token values; components never hard-code colour. */
+
+/* Registered so theme changes can crossfade (200 ms) instead of snapping. */
+@property --accent { syntax: "<color>"; inherits: true; initial-value: oklch(0.82 0.13 210); }
+@property --bg { syntax: "<color>"; inherits: true; initial-value: oklch(0.16 0.02 250 / 0.72); }
+@property --text { syntax: "<color>"; inherits: true; initial-value: oklch(0.96 0.01 250); }
+@property --text-dim { syntax: "<color>"; inherits: true; initial-value: oklch(0.72 0.02 250); }
+@property --line { syntax: "<color>"; inherits: true; initial-value: oklch(1 0 0 / 0.1); }
+
+:root {
+  --accent: oklch(0.82 0.13 210); /* Arc Reactor cyan, user-set */
+  --bg: oklch(0.16 0.02 250 / 0.72); /* deep navy glass */
+  --text: oklch(0.96 0.01 250);
+  --text-dim: oklch(0.72 0.02 250);
+  --line: oklch(1 0 0 / 0.1);
+  --glow: 0.55;
+  --radius: 16px;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --dur-fast: 140ms;
+  --dur-ui: 220ms;
+  --dur-hero: 400ms;
+  --font-ui: "Inter Variable", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, Consolas, monospace;
+  --pad: 16px;
+  --gap: 10px;
+
+  transition:
+    --accent 200ms ease, --bg 200ms ease, --text 200ms ease,
+    --text-dim 200ms ease, --line 200ms ease;
+}
+
+[data-theme="mark-42"] {
+  --accent: oklch(0.84 0.14 85); /* gold */
+  --bg: oklch(0.2 0.06 25 / 0.74); /* crimson glass */
+  --text: oklch(0.97 0.02 85);
+  --text-dim: oklch(0.78 0.04 60);
+  --line: oklch(0.9 0.1 85 / 0.14);
+}
+
+[data-theme="stealth"] {
+  --accent: oklch(0.97 0 0);
+  --bg: oklch(0.2 0 0 / 0.78);
+  --text: oklch(0.96 0 0);
+  --text-dim: oklch(0.7 0 0);
+  --line: oklch(1 0 0 / 0.1);
+  --glow: 0.25;
+}
+
+[data-theme="daylight"] {
+  --accent: oklch(0.58 0.15 250);
+  --bg: oklch(0.98 0.005 250 / 0.72);
+  --text: oklch(0.22 0.02 250);
+  --text-dim: oklch(0.48 0.02 250);
+  --line: oklch(0 0 0 / 0.08);
+  --glow: 0.3;
+}
+
+[data-density="compact"] {
+  --pad: 12px;
+  --gap: 6px;
+}

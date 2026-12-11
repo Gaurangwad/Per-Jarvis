@@ -1,0 +1,53 @@
+"""Local commands handled without a model call ("vocal", "text mode", accents...)."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Any
+
+ACCENTS = {
+    "british": ("british", "bm_george"),
+    "english": ("british", "bm_george"),
+    "american": ("american", "am_michael"),
+    "indian": ("indian", "en-IN-PrabhatNeural"),
+    "chinese": ("chinese", "en-HK-SamNeural"),
+    "hong kong": ("chinese", "en-HK-SamNeural"),
+}
+
+
+@dataclass
+class CommandResult:
+    reply: str
+    patch: dict[str, Any] | None = None
+    clear_history: bool = False
+
+
+def _norm(text: str) -> str:
+    text = text.lower().strip()
+    text = re.sub(r"^(hey\s+)?jarvis[,!.\s]*", "", text)
+    return re.sub(r"[^\w\s]", "", text).strip()
+
+
+def match_command(text: str) -> CommandResult | None:
+    t = _norm(text)
+    if t in {"vocal", "voice on", "voice mode", "voice mode on"}:
+        return CommandResult("Voice mode on. I'll speak my answers.", {"voice": {"mode": "vocal"}})
+    if t in {"text mode", "voice off", "voice mode off", "silent", "quiet"}:
+        return CommandResult("Text mode. I'll keep quiet.", {"voice": {"mode": "text"}})
+    if t in {"wit on", "be witty"}:
+        return CommandResult("Wit engaged. Brace yourself.", {"persona": {"wit": True}})
+    if t in {"wit off", "be serious", "no jokes"}:
+        return CommandResult("Understood. Plain and brief.", {"persona": {"wit": False}})
+    if t in {"clear history", "new chat", "forget this conversation", "start over"}:
+        return CommandResult("Fresh start. Conversation cleared.", clear_history=True)
+    m = re.match(r"(?:switch|change) (?:to )?(?:an? )?([a-z ]+?) accent$", t)
+    if m:
+        key = m.group(1).strip()
+        if key in ACCENTS:
+            accent, voice = ACCENTS[key]
+            return CommandResult(
+                f"Switched to the {accent} accent.", {"voice": {"accent": accent, "voice": voice}}
+            )
+        return CommandResult("I can do British, American, Indian or Chinese-accented English.")
+    return None

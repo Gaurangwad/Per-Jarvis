@@ -1,0 +1,36 @@
+"""Run the core: `uv run jarvis` (or `uv run python -m jarvis`)."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+
+import uvicorn
+
+from .config import data_dir
+
+DEFAULT_PORT = 8765
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Jarvis Jr. Pro Max core service")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--no-hotkey", action="store_true", help="don't register Ctrl+Alt+J")
+    parser.add_argument("--debug", action="store_true")
+    args = parser.parse_args()
+
+    logging.basicConfig(
+        level=logging.DEBUG if args.debug else logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    logging.getLogger("jarvis").info("data folder: %s", data_dir())
+
+    from .server import create_app
+
+    app = create_app(enable_hotkey=not args.no_hotkey)
+    # Bind to loopback only: the core is never reachable from the network.
+    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()

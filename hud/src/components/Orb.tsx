@@ -1,0 +1,124 @@
+import { useEffect, useRef } from "react";
+import type { OrbState } from "../lib/protocol";
+
+interface Props {
+  state: OrbState;
+  /** 0..1, mic level while listening or TTS level while speaking (phase 3). */
+  level?: number;
+  visible: boolean;
+  dim?: boolean;
+  onClick?: () => void;
+}
+
+const SIZE = 72;
+// Spring from the motion spec: stiffness 180, damping 18.
+const STIFFNESS = 180;
+const DAMPING = 18;
+
+/** The one always-visible element. Canvas runs only while the HUD is visible. */
+export function Orb({ state, level, visible, dim, onClick }: Props) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stateRef = useRef(state);
+  const levelRef = useRef(level);
+  stateRef.current = state;
+  levelRef.current = level;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !visible) return;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = SIZE * dpr;
+    canvas.height = SIZE * dpr;
+    const ctx = canvas.getContext("2d")!;
+    ctx.scale(dpr, dpr);
+
+    let raf = 0;
+    let last = performance.now();
+    let x = 0; // spring position (smoothed level)
+    let v = 0;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const accent = () =>
+      getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "cyan";
+
+    const frame = (now: number) => {
+      const dt = Math.min((now - last) / 1000, 1 / 30);
+      last = now;
+      const t = now / 1000;
+      const s = stateRef.current;
+
+      // Target level: real level if we have one, otherwise a gentle synthetic one.
+      let target = levelRef.current ?? 0;
+      if (levelRef.current === undefined) {
+        if (s === "idle") target = 0.08 + 0.04 * Math.sin(t * 1.6);
+        else if (s === "listening") target = 0.3 + 0.2 * Math.abs(Math.sin(t * 5.3) * Math.sin(t * 2.1));
+        else if (s === "speaking") target = 0.35 + 0.35 * Math.abs(Math.sin(t * 7.1) * Math.cos(t * 3.7));
+        else target = 0.18;
+      }
+      if (reduced) target = 0.15;
+
+      const a = -STIFFNESS * (x - target) - DAMPING * v;
+      v += a * dt;
+      x += v * dt;
+      const lvl = Math.max(0, Math.min(1, x));
+
+      const c = SIZE / 2;
+      const col = accent();
+      ctx.clearRect(0, 0, SIZE, SIZE);
+
+      // Glow
+      const glow = ctx.createRadialGradient(c, c, 4, c, c, c);
+      glow.addColorStop(0, col);
+      glow.addColorStop(1, "transparent");
+      ctx.globalAlpha = 0.25 + lvl * 0.35;
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, SIZE, SIZE);
+
+      // Core
+      ctx.globalAlpha = 0.95;
+      ctx.beginPath();
+      ctx.arc(c, c, 11 + lvl * 4, 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+
+      // Rings follow the level
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = col;
+      for (let i = 0; i < 3; i++) {
+        ctx.globalAlpha = (0.55 - i * 0.15) * (0.5 + lvl);
+        ctx.beginPath();
+        ctx.arc(c, c, 17 + i * 5 + lvl * (6 + i * 3), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+
+    // Pause when the window is hidden to save battery.
+    const onVis = () => {
+      cancelAnimationFrame(raf);
+      if (!document.hidden) {
+        last = performance.now();
+        raf = requestAnimationFrame(frame);
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [visible]);
+
+  return (
+    <button
+      className={`orb${dim ? " dim" : ""}`}
+      data-state={state}
+      onClick={onClick}
+      aria-label={`Jarvis is ${state}. Click to toggle the panel.`}
+    >
+      <canvas ref={canvasRef} />
+      <span className="orb-arc" />
+    </button>
+  );
+}

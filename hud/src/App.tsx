@@ -1,0 +1,284 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import Markdown from "react-markdown";
+import { Cards, SourceChips } from "./components/Cards";
+import { Orb } from "./components/Orb";
+import { SettingsPanel } from "./components/SettingsPanel";
+import { Toasts, useToasts } from "./components/Toasts";
+import type { Card, CoreEvent, DeepPartial, OrbState, Settings, Source, Usage } from "./lib/protocol";
+import { useCore } from "./lib/socket";
+import { hideWindow, showWindow } from "./lib/tauri";
+
+interface Exchange {
+  id: string;
+  question: string;
+  answer: string;
+  sources: Source[];
+  cards: Card[];
+  notices: string[];
+  activeTool?: string;
+  provider?: string;
+  error?: string;
+}
+
+type Visibility = "false" | "pre" | "true";
+type Via = "clap" | "hotkey" | "api";
+
+const MAX_EXCHANGES = 12;
+const TOOL_LABELS: Record<string, string> = {
+  web_search: "Searching the web",
+  read_page: "Reading a page",
+  get_weather: "Checking the weather",
+};
+
+export default function App() {
+  const [visible, setVisible] = useState<Visibility>("true");
+  const [via, setVia] = useState<Via>("hotkey");
+  const [orb, setOrb] = useState<OrbState>("idle");
+  const [exchanges, setExchanges] = useState<Exchange[]>([]);
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [usage, setUsage] = useState<Usage>({});
+  const [providers, setProviders] = useState<string[]>([]);
+  const [showSettings, setShowSettings] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [theming, setTheming] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const { toasts, push, dismiss: dismissToast } = useToasts();
+
+  const patch = useCallback((id: string, fn: (x: Exchange) => Exchange) => {
+    setExchanges((xs) => xs.map((x) => (x.id === id ? fn(x) : x)));
+  }, []);
+
+  const summon = useCallback(async (how: Via) => {
+    setVia(how);
+    await showWindow();
+    if (how === "clap") {
+      // Set the "before" frame (scale 0.9, blur 8px) with no transition, then animate in.
+      setVisible("pre");
+      requestAnimationFrame(() => requestAnimationFrame(() => setVisible("true")));
+    } else {
+      setVisible("true");
+    }
+    inputRef.current?.focus();
+  }, []);
+
+  const dismiss = useCallback(() => {
+    setVisible("false");
+    setShowSettings(false);
+    window.setTimeout(hideWindow, 180);
+  }, []);
+
+  const onEvent = useCallback(
+    (e: CoreEvent) => {
+      switch (e.type) {
+        case "hello":
+          setSettings(e.settings);
+          setUsage(e.usage);
+          setProviders(e.providers);
+          break;
+        case "summon":
+          summon(e.via);
+          break;
+        case "state":
+          setOrb(e.value);
+          break;
+        case "ask":
+          setExchanges((xs) =>
+            [...xs, { id: e.id, question: e.text, answer: "", sources: [], cards: [], notices: [] }].slice(
+              -MAX_EXCHANGES,
+            ),
+          );
+          break;
+        case "token":
+          patch(e.id, (x) => ({ ...x, answer: x.answer + e.text, activeTool: undefined }));
+          break;
+        case "reset":
+          patch(e.id, (x) => ({ ...x, answer: "", sources: [], cards: [] }));
+          break;
+        case "notice":
+          patch(e.id, (x) => ({ ...x, notices: [...x.notices, e.text] }));
+          break;
+        case "tool":
+          patch(e.id, (x) => ({ ...x, activeTool: e.name }));
+          break;
+        case "sources":
+          patch(e.id, (x) => ({
+            ...x,
+            sources: [...x.sources, ...e.items.filter((s) => !x.sources.some((o) => o.url === s.url))],
+          }));
+          break;
+        case "card": {
+          const card = { kind: e.kind, data: e.data } as Card;
+          patch(e.id, (x) => ({ ...x, cards: [...x.cards, card] }));
+          break;
+        }
+        case "done":
+          patch(e.id, (x) => ({ ...x, provider: e.provider, activeTool: undefined }));
+          break;
+        case "error":
+          patch(e.id, (x) => ({ ...x, error: e.message, activeTool: undefined }));
+          break;
+        case "settings":
+          setSettings(e.settings);
+          break;
+        case "usage":
+          setUsage(e.usage);
+          break;
+        case "toast":
+          push(e.message, e.level);
+          break;
+      }
+    },
+    [patch, push, summon],
+  );
+
+  const { status, send } = useCore(onEvent);
+
+  // Theme tokens live on <html>; a short blur hides the crossfade overlap.
+  const theme = settings?.look.theme ?? "arc-reactor";
+  const density = settings?.look.density ?? "comfortable";
+  const firstTheme = useRef(true);
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.density = density;
+    if (firstTheme.current) {
+      firstTheme.current = false;
+      return;
+    }
+    setTheming(true);
+    const t = window.setTimeout(() => setTheming(false), 200);
+    return () => window.clearTimeout(t);
+  }, [theme, density]);
+
+  useEffect(() => {
+    if (settings) document.documentElement.style.setProperty("--radius", `${settings.look.radius}px`);
+  }, [settings]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [exchanges]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (orb === "thinking") send({ type: "cancel" });
+        else dismiss();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [dismiss, orb, send]);
+
+  const submit = (ev: React.FormEvent) => {
+    ev.preventDefault();
+    const text = draft.trim();
+    if (!text) return;
+    if (status !== "open") {
+      push("Core is offline. Start it with: uv run python -m jarvis", "error");
+      return;
+    }
+    send({ type: "ask", text });
+    setDraft("");
+  };
+
+  const update = (p: DeepPartial<Settings>) => send({ type: "settings.update", patch: p });
+  const isVisible = visible !== "false";
+  const latest = exchanges[exchanges.length - 1];
+
+  return (
+    <div className={`stage${theming ? " theming" : ""}`}>
+      <div className="hud" data-visible={visible} data-via={via}>
+        <Orb
+          state={orb}
+          visible
+          dim={!isVisible}
+          onClick={() => (isVisible ? dismiss() : summon("hotkey"))}
+        />
+
+        <div className="panel-wrap">
+          <section className="panel" aria-hidden={!isVisible}>
+            <header className="panel-head">
+              <span className="status-dot" data-status={status} title={`core ${status}`} />
+              <span>Jarvis</span>
+              {settings?.voice.mode === "vocal" && <span>· voice</span>}
+              <span className="spacer" />
+              <kbd>{settings?.behaviour.hotkey ?? "Ctrl+Alt+J"}</kbd>
+              <button className="btn icon" onClick={() => setShowSettings((s) => !s)} aria-pressed={showSettings}>
+                Settings
+              </button>
+            </header>
+
+            {showSettings && settings ? (
+              <SettingsPanel
+                settings={settings}
+                usage={usage}
+                providers={providers}
+                update={update}
+                clearHistory={() => {
+                  send({ type: "history.clear" });
+                  setExchanges([]);
+                }}
+              />
+            ) : (
+              <div className="scroll" ref={scrollRef}>
+                {exchanges.length === 0 && (
+                  <div className="question">
+                    {status === "open"
+                      ? "Ask me anything. Try “what's the weather?” or “latest news on Chandrayaan”."
+                      : "Waiting for the core on 127.0.0.1:8765…"}
+                  </div>
+                )}
+                {exchanges.map((x) => (
+                  <article key={x.id} style={{ display: "contents" }}>
+                    <div className="question">{x.question}</div>
+                    {x.notices.map((n, i) => (
+                      <div key={i} className="notice">
+                        {n}
+                      </div>
+                    ))}
+                    <Cards cards={x.cards} />
+                    {x.answer && (
+                      <div className="answer">
+                        <Markdown>{x.answer}</Markdown>
+                      </div>
+                    )}
+                    {x.activeTool && <div className="notice">{TOOL_LABELS[x.activeTool] ?? x.activeTool}…</div>}
+                    {x.error && <div className="error">{x.error}</div>}
+                    <SourceChips sources={x.sources} />
+                    {x.provider && x === latest && (
+                      <div className="meta mono">
+                        via {x.provider}
+                      </div>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+
+            <form className="composer" onSubmit={submit}>
+              <input
+                ref={inputRef}
+                autoFocus
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder={orb === "thinking" ? "Thinking… (Esc to stop)" : "Ask Jarvis"}
+                aria-label="Ask Jarvis"
+              />
+              {orb === "thinking" ? (
+                <button type="button" className="btn" onClick={() => send({ type: "cancel" })}>
+                  Stop
+                </button>
+              ) : (
+                <button type="submit" className="btn primary">
+                  Ask
+                </button>
+              )}
+            </form>
+          </section>
+        </div>
+      </div>
+      <Toasts toasts={toasts} dismiss={dismissToast} />
+    </div>
+  );
+}
