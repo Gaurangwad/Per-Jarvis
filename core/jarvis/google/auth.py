@@ -95,7 +95,7 @@ class GoogleAuth:
         flow = InstalledAppFlow.from_client_config(config, SCOPES)
         creds = flow.run_local_server(
             host="localhost", port=0, open_browser=True, prompt="consent", access_type="offline",
-            authorization_prompt_message="Opening Google sign-in in your browser...",
+            authorization_prompt_message="If no browser tab opened, open this link to sign in:\n{url}\n",
             success_message="Jarvis is connected to Google. You can close this tab.",
         )
         if not creds.refresh_token:
@@ -126,7 +126,11 @@ def _main(argv: list[str]) -> int:
         if len(argv) < 2:
             print("Give the path to the client_secret JSON you downloaded from Google Cloud.")
             return 1
-        save_client(Path(argv[1]))
+        path = Path(argv[1].strip('"'))
+        if not path.is_file():
+            print(f"File not found: {path}\nUse the real name of the JSON you downloaded (it starts with client_secret_).")
+            return 1
+        save_client(path)
         print("OAuth client saved to Windows Credential Manager. You can delete the JSON file now.")
         auth.sign_in()
         print("Signed in.")

@@ -1,3 +1,1 @@
-from .auth import GoogleAuth, NeedsGoogleAuth
-
-__all__ = ["GoogleAuth", "NeedsGoogleAuth"]
+"""Google sign-in and REST client. Import from .auth and .api directly."""
