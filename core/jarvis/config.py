@@ -64,7 +64,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     },
     "look": {
         "theme": "arc-reactor",  # arc-reactor | mark-42 | stealth | daylight
-        "orb": "rings",  # rings | particles | waveform
+        "orb": "maw",  # maw | rings
         "density": "comfortable",
         "radius": 16,
     },
