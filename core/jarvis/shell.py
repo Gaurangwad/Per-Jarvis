@@ -40,6 +40,7 @@ EDGE_PATHS = [
 
 SW_HIDE, SW_SHOWNORMAL, SW_SHOW, SW_RESTORE = 0, 1, 5, 9
 SWP_NOZORDER, SWP_SHOWWINDOW = 0x0004, 0x0040
+GW_HWNDNEXT, GWL_EXSTYLE, WS_EX_TOOLWINDOW = 2, -20, 0x00000080
 VK_MENU, KEYEVENTF_KEYUP = 0x12, 0x0002
 SPI_GETWORKAREA = 0x0030
 
@@ -153,11 +154,31 @@ class Shell:
 
     def _front(self, hwnd: int) -> None:
         u = self.user32
-        current = u.GetForegroundWindow()
-        if current and current != hwnd:
-            self._previous = current
         u.ShowWindow(hwnd, SW_RESTORE if u.IsIconic(hwnd) else SW_SHOW)
         self._focus(hwnd)
+
+    def _remember_previous(self) -> None:
+        """Note the app you're in before Jarvis takes the foreground (also before a fresh open,
+        since Edge grabs the foreground itself the moment its window appears)."""
+        current = self.user32.GetForegroundWindow()
+        if current and current != self.hwnd and self._title(current) != TITLE:
+            self._previous = current
+
+    def _title(self, hwnd: int) -> str:
+        buf = ctypes.create_unicode_buffer(256)
+        self.user32.GetWindowTextW(hwnd, buf, 256)
+        return buf.value
+
+    def _next_window(self, hwnd: int) -> int | None:
+        """The next real window below ours in z-order, if we don't know where you were."""
+        u = self.user32
+        h = u.GetWindow(hwnd, GW_HWNDNEXT)
+        while h:
+            if (u.IsWindowVisible(h) and not u.IsIconic(h) and self._title(h)
+                    and not (u.GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_TOOLWINDOW)):
+                return h
+            h = u.GetWindow(h, GW_HWNDNEXT)
+        return None
 
     # ---- show / hide ------------------------------------------------------------------
     def show(self) -> bool:
@@ -166,6 +187,7 @@ class Shell:
             return True
         with self._lock:
             hwnd = self._find()
+            self._remember_previous()
             if not hwnd:
                 self._open()
                 return False
@@ -180,8 +202,11 @@ class Shell:
             if hwnd:
                 log.info("hiding the HUD window")
                 u = self.user32
+                below = self._next_window(hwnd)
                 u.ShowWindow(hwnd, SW_HIDE)
                 # A hidden window would keep the keyboard: hand it back to where you were.
                 prev = self._previous
-                if prev and u.IsWindow(prev) and u.IsWindowVisible(prev):
+                if not (prev and u.IsWindow(prev) and u.IsWindowVisible(prev) and not u.IsIconic(prev)):
+                    prev = below
+                if prev:
                     self._focus(prev)
