@@ -11,6 +11,9 @@
      view swap       lead        0 ms   160 ms  fade + 2 px blur; old view leaves the layout at once
    Rare moments carry the delight budget:
      clap summon     orb 0 ms / panel 60 ms, 400 ms, scale 0.96 + 8 px blur, origin at the orb
+     clap + maw orb  wormsign 0-300 ms (ripples, trembling mound), worm erupts 300 ms on a spring,
+                     sand thrown 380 ms and pouring off the lip to 1350 ms, panel 520 ms
+                     (full timeline in components/wormRise.ts)
      empty state     title 0 / line 70 / chips 120 ms, 400 ms, rise 8 / 6 / 4 px (shrinking)
      meeting booked  card 0 ms 300 ms; ring draws 80-500 ms; tick 400-620 ms (cause, then effect) */
 
@@ -75,6 +78,54 @@ svg { flex: none; }
 .orb[data-style="maw"] canvas { width: 84px; height: 84px; }
 /* The maw shows "thinking" by churning its teeth, so it needs no spinner arc. */
 .orb[data-style="maw"] .orb-arc { display: none; }
+
+/* ---------- The worm surfaces (clap summon, maw orb; motion in components/wormRise.ts) ---------- */
+
+.orb-slot { position: relative; }
+/* The orb's bottom edge is the sand line: below it, the worm is buried. */
+.burrow { clip-path: inset(-100vh -100vw 0 -100vw); }
+.worm { transform-origin: 50% 100%; will-change: transform; }
+.worm > .orb { display: block; } /* no inline baseline gap: the worm's bottom is the sand line */
+.sand {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.sand > * { position: absolute; left: 0; top: 0; pointer-events: none; }
+/* Wormsign: rings running out across the sand, seen at a low angle. */
+.sand-ripple {
+  width: 150px;
+  height: 22px;
+  margin: -11px 0 0 -75px;
+  border-radius: 50%;
+  border: 1.5px solid oklch(0.8 0.08 72 / 0.8);
+  box-shadow: 0 0 6px oklch(0.8 0.08 72 / 0.35);
+}
+.sand-mound {
+  width: 120px;
+  height: 36px;
+  margin: -18px 0 0 -60px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, oklch(0.74 0.09 68), oklch(0.6 0.08 60 / 0.6) 55%, transparent);
+  transform-origin: 50% 50%;
+}
+.sand-dome {
+  width: 180px;
+  height: 110px;
+  margin: -78px 0 0 -90px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, oklch(0.8 0.07 72 / 0.75), oklch(0.72 0.07 66 / 0.3) 60%, transparent);
+  transform-origin: 50% 70%;
+}
+.sand > * { opacity: 0; } /* every sand piece is hidden until its animation runs */
+.sand-grain { border-radius: 50%; }
+/* The panel waits for the worm to clear the sand, then grows out of the maw. */
+.hud[data-orb="maw"][data-visible="true"][data-via="clap"] > .panel-wrap { transition-delay: 520ms; }
+/* The orb slot itself stays put for the maw; the worm inside it does the moving. */
+.hud[data-orb="maw"][data-visible="pre"] > .orb-slot { opacity: 1; transform: none; filter: none; }
 
 .orb-arc {
   position: absolute;

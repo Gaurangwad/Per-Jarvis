@@ -3,6 +3,7 @@ import Markdown from "react-markdown";
 import { Cards, SourceChips } from "./components/Cards";
 import { ArrowUpIcon, GearIcon, MicIcon, StopIcon } from "./components/Icons";
 import { Orb } from "./components/Orb";
+import { rise } from "./components/wormRise";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { DailySettings } from "./components/DailySettings";
 import { Toasts, useToasts } from "./components/Toasts";
@@ -70,8 +71,25 @@ export default function App() {
     setExchanges((xs) => xs.map((x) => (x.id === id ? fn(x) : x)));
   }, []);
 
+  // The worm surfacing on a clap summon (maw orb only). Kept cancellable so a
+  // dismiss or another summon mid-rise never stacks animations.
+  const wormRef = useRef<HTMLDivElement>(null);
+  const sandRef = useRef<HTMLDivElement>(null);
+  const stopRise = useRef<(() => void) | null>(null);
+  const [emerge, setEmerge] = useState(0);
+  const orbStyle = settings?.look.orb === "rings" ? "rings" : "maw";
+  const orbStyleRef = useRef(orbStyle);
+  orbStyleRef.current = orbStyle;
+
   const summon = useCallback(async (how: Via) => {
     setVia(how);
+    stopRise.current?.();
+    stopRise.current = null;
+    if (how === "clap" && orbStyleRef.current === "maw" && wormRef.current && sandRef.current) {
+      // Started before the window shows: WAAPI holds the worm below the sand from frame one.
+      stopRise.current = rise(wormRef.current, sandRef.current, 84);
+      setEmerge((n) => n + 1);
+    }
     await showWindow();
     if (how === "clap") {
       // Set the "before" frame (scale 0.9, blur 8px) with no transition, then animate in.
@@ -83,9 +101,16 @@ export default function App() {
     inputRef.current?.focus();
   }, []);
 
+  // Dev only: `__summon("clap")` in the browser console replays a clap summon without a mic.
+  useEffect(() => {
+    if (import.meta.env.DEV) (window as unknown as { __summon?: typeof summon }).__summon = summon;
+  }, [summon]);
+
   /** Esc is a keyboard action, so it hides instantly; an orb click gets the 180 ms exit. */
   const dismiss = useCallback((how: "key" | "pointer") => {
     setExit(how === "key" ? "instant" : "animated");
+    stopRise.current?.();
+    stopRise.current = null;
     setVisible("false");
     setShowSettings(false);
     if (how === "key") hideWindow();
@@ -243,16 +268,23 @@ export default function App() {
 
   return (
     <div className={`stage${theming ? " theming" : ""}`}>
-      <div className="hud" data-visible={visible} data-via={via} data-exit={exit}>
+      <div className="hud" data-visible={visible} data-via={via} data-exit={exit} data-orb={orbStyle}>
         <div className="slot orb-slot">
-          <Orb
-            state={orb}
-            variant={settings?.look.orb}
-            levelRef={levelRef}
-            visible
-            dim={!isVisible}
-            onClick={() => (isVisible ? dismiss("pointer") : summon("hotkey"))}
-          />
+          {/* The burrow clips the worm at the sand line; the sand layer is not clipped. */}
+          <div className="burrow">
+            <div className="worm" ref={wormRef}>
+              <Orb
+                state={orb}
+                variant={orbStyle}
+                emerge={emerge}
+                levelRef={levelRef}
+                visible
+                dim={!isVisible}
+                onClick={() => (isVisible ? dismiss("pointer") : summon("hotkey"))}
+              />
+            </div>
+          </div>
+          <div className="sand" ref={sandRef} aria-hidden />
         </div>
 
         <div className="slot panel-wrap">

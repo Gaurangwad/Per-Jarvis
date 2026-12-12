@@ -12,6 +12,8 @@ interface Props {
   onClick?: () => void;
   /** look.orb from settings: "maw" (sandworm mouth) or "rings". */
   variant?: string;
+  /** Bumped on each clap summon: the maw times its surfacing roar from it. */
+  emerge?: number;
 }
 
 const SIZES: Record<string, number> = { rings: 72, maw: 84 };
@@ -20,7 +22,7 @@ const STIFFNESS = 180;
 const DAMPING = 18;
 
 /** The one always-visible element. Canvas runs only while the HUD is visible. */
-export function Orb({ state, levelRef: externalLevel, visible, dim, onClick, variant = "maw" }: Props) {
+export function Orb({ state, levelRef: externalLevel, visible, dim, onClick, variant = "maw", emerge = 0 }: Props) {
   const style = variant === "rings" ? "rings" : "maw";
   const SIZE = SIZES[style];
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -28,6 +30,10 @@ export function Orb({ state, levelRef: externalLevel, visible, dim, onClick, var
   const fallbackLevel = useRef<number | undefined>(undefined);
   const levelRef = externalLevel ?? fallbackLevel;
   stateRef.current = state;
+  const emergeAt = useRef<number | null>(null);
+  useEffect(() => {
+    if (emerge) emergeAt.current = performance.now();
+  }, [emerge]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -75,7 +81,9 @@ export function Orb({ state, levelRef: externalLevel, visible, dim, onClick, var
 
       if (++frames % 4 === 0) col = readAccent();
       if (maw) {
-        maw.draw(ctx, { t, dt, state: s, level: lvl, accent: col, reduced });
+        const since = emergeAt.current === null ? undefined : (now - emergeAt.current) / 1000;
+        if (since !== undefined && since > 3) emergeAt.current = null;
+        maw.draw(ctx, { t, dt, state: s, level: lvl, accent: col, reduced, since });
         raf = requestAnimationFrame(frame);
         return;
       }

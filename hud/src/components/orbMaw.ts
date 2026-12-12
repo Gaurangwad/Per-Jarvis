@@ -13,6 +13,7 @@
  */
 
 import type { OrbState } from "../lib/protocol";
+import { WORMSIGN } from "./wormRise";
 
 type Layer = HTMLCanvasElement;
 
@@ -40,7 +41,8 @@ const LIP_DARK = "rgb(70,44,26)";
 const SPEED: Record<OrbState, number> = { idle: 0.05, listening: 0.12, speaking: 0.16, thinking: 0.95 };
 
 export interface MawRenderer {
-  draw(ctx: CanvasRenderingContext2D, o: { t: number; dt: number; state: OrbState; level: number; accent: string; reduced: boolean }): void;
+  /** `since`: seconds since a clap summon began (undefined when there isn't one). */
+  draw(ctx: CanvasRenderingContext2D, o: { t: number; dt: number; state: OrbState; level: number; accent: string; reduced: boolean; since?: number }): void;
 }
 
 export function createMaw(size: number, dpr: number): MawRenderer {
@@ -184,6 +186,19 @@ export function createMaw(size: number, dpr: number): MawRenderer {
   let fibreAngle = 0;
   let speed = SPEED.idle;
   let glowPhase = 0;
+  let kicked = false;
+
+  /** The surfacing roar: shut while buried, gapes as it clears the sand, then settles. */
+  const roar = (s: number) => {
+    const start = WORMSIGN + 0.25, peak = WORMSIGN + 0.5, end = WORMSIGN + 1.2;
+    if (s < start || s > end) return 0;
+    if (s < peak) {
+      const u = (s - start) / (peak - start);
+      return 0.9 * (1 - (1 - u) ** 3);
+    }
+    const u = (s - peak) / (end - peak);
+    return 0.9 * (1 - u) ** 2;
+  };
 
   const blit = (ctx: CanvasRenderingContext2D, img: Layer, angle: number, scale: number) => {
     ctx.save();
@@ -195,13 +210,19 @@ export function createMaw(size: number, dpr: number): MawRenderer {
   };
 
   return {
-    draw(ctx, { dt, state, level, accent, reduced }) {
+    draw(ctx, { dt, state, level, accent, reduced, since }) {
       // Ease the ring speed toward the state's target so a state change never jumps.
       const target = reduced ? 0 : SPEED[state];
+      // Breaking the surface: the teeth churn hard, then ease back to the state's pace.
+      if (since === undefined || since < WORMSIGN) kicked = false;
+      else if (!kicked && !reduced) {
+        kicked = true;
+        speed = 2.4;
+      }
       speed += (target - speed) * (1 - Math.exp(-dt * 3.5));
       glowPhase += dt * (state === "thinking" ? 3.2 : 1.2);
 
-      const open = reduced ? 0.12 : level; // 0 closed .. 1 wide open
+      const open = reduced ? 0.12 : Math.max(level, since === undefined ? 0 : roar(since)); // 0 closed .. 1 wide open
       ctx.clearRect(0, 0, size, size);
 
       // Halo in the theme accent.
