@@ -11,7 +11,7 @@ import { DailySettings } from "./components/DailySettings";
 import { Toasts, useToasts } from "./components/Toasts";
 import type { Card, CoreEvent, DeepPartial, NotifyStatus, OrbState, Settings, Source, Usage } from "./lib/protocol";
 import { useCore } from "./lib/socket";
-import { hideWindow, onShellHide, showWindow } from "./lib/tauri";
+import { hideWindow, inTauri, onShellHide, showWindow } from "./lib/tauri";
 
 interface Exchange {
   id: string;
@@ -113,14 +113,16 @@ export default function App() {
   }, [summon]);
 
   /** Esc is a keyboard action, so it hides instantly; an orb click gets the 180 ms exit. */
-  const dismiss = useCallback((how: "key" | "pointer") => {
-    setExit(how === "key" ? "instant" : "animated");
+  /** "blur": you clicked into another app. Hide at once (you're no longer looking)
+   *  and leave the focus where you put it. */
+  const dismiss = useCallback((how: "key" | "pointer" | "blur") => {
+    setExit(how === "pointer" ? "animated" : "instant");
     stopRise.current?.();
     stopRise.current = null;
     setVisible("false");
     setShowSettings(false);
-    if (how === "key") hideWindow();
-    else window.setTimeout(hideWindow, 180);
+    if (how === "pointer") window.setTimeout(() => hideWindow(), 180);
+    else hideWindow(how === "key");
   }, []);
 
   const onEvent = useCallback(
@@ -214,7 +216,26 @@ export default function App() {
   const { status, send } = useCore(onEvent);
   const sendRef = useRef(send);
   sendRef.current = send;
-  useEffect(() => onShellHide(() => sendRef.current({ type: "window.hide" })), []);
+  useEffect(() => onShellHide((refocus) => sendRef.current({ type: "window.hide", refocus })), []);
+
+  // Click away and Jarvis gets out of the way, like Spotlight. Only in the desktop
+  // window (in dev the browser loses focus to devtools all the time), only while
+  // shown, and not in the first moments after a summon while the core is still
+  // juggling focus to bring the window up.
+  const hideOnBlur = settings?.behaviour.hide_on_blur !== false;
+  const shownAt = useRef(0);
+  useEffect(() => {
+    if (visible === "true") shownAt.current = performance.now();
+  }, [visible]);
+  useEffect(() => {
+    if (import.meta.env.DEV || inTauri() || !hideOnBlur || visible === "false") return;
+    const onBlur = () => {
+      if (performance.now() - shownAt.current < 600) return;
+      dismiss("blur");
+    };
+    window.addEventListener("blur", onBlur);
+    return () => window.removeEventListener("blur", onBlur);
+  }, [hideOnBlur, visible, dismiss]);
   const busy = orb === "thinking" || orb === "speaking" || orb === "listening";
 
   // The world follows the season when the theme is "auto": re-check every hour so

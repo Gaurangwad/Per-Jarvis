@@ -118,6 +118,14 @@ export function SettingsPanel({ settings, usage, providers, update, clearHistory
         >
           Clap wake: {mic ? (settings.behaviour.clap_enabled ? "on" : "off") : "no mic"}
         </button>
+        <button
+          className="btn"
+          aria-pressed={settings.behaviour.hide_on_blur !== false}
+          onClick={() => update({ behaviour: { hide_on_blur: settings.behaviour.hide_on_blur === false } })}
+          title="Hide Jarvis when you click into another app"
+        >
+          Hide on click-away: {settings.behaviour.hide_on_blur !== false ? "on" : "off"}
+        </button>
         <button className="btn" onClick={clearHistory}>
           Clear conversation
         </button>

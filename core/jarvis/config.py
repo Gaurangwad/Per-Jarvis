@@ -71,6 +71,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "behaviour": {
         "hotkey": "Ctrl+Alt+J",
         "clap_enabled": True,
+        "hide_on_blur": True,  # the HUD hides itself when you click into another app
         "clap_sensitivity": 5,  # 1..10
         "followup_seconds": 8,
         "morning_brief": "10:00",

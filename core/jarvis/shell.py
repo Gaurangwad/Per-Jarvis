@@ -194,7 +194,9 @@ class Shell:
             self._front(hwnd)
             return True
 
-    def hide(self) -> None:
+    def hide(self, refocus: bool = True) -> None:
+        """Hide the HUD. `refocus=False` when you already clicked into another app:
+        handing focus back to the previous one would pull you out of it."""
         if not self.ok:
             return
         with self._lock:
@@ -204,6 +206,8 @@ class Shell:
                 u = self.user32
                 below = self._next_window(hwnd)
                 u.ShowWindow(hwnd, SW_HIDE)
+                if not refocus:
+                    return
                 # A hidden window would keep the keyboard: hand it back to where you were.
                 prev = self._previous
                 if not (prev and u.IsWindow(prev) and u.IsWindowVisible(prev) and not u.IsIconic(prev)):

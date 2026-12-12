@@ -38,6 +38,7 @@ export interface Settings {
     followup_seconds: number;
     clap_enabled: boolean;
     clap_sensitivity: number;
+    hide_on_blur?: boolean;
     [k: string]: unknown;
   };
 }
@@ -99,7 +100,8 @@ export type HudMessage =
   | { type: "booking.confirm"; proposal: string }
   | { type: "booking.cancel"; proposal: string }
   | { type: "google.auth" }
-  | { type: "window.hide" }
+  /** refocus: false when the user already moved to another app (don't pull them back). */
+  | { type: "window.hide"; refocus?: boolean }
   | { type: "ops.run"; job: "brief" | "summary" }
   | { type: "notify.test" }
   | { type: "settings.update"; patch: DeepPartial<Settings> }

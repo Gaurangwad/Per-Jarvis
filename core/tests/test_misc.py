@@ -73,3 +73,31 @@ def test_websocket_rejects_foreign_origin(tmp_env):
         with pytest.raises(Exception):
             with client.websocket_connect("/ws", headers={"origin": "https://evil.example"}) as ws:
                 ws.receive_json()
+
+
+class _FakeShell:
+    def __init__(self) -> None:
+        self.hides: list[bool] = []
+
+    def hide(self, refocus: bool = True) -> None:
+        self.hides.append(refocus)
+
+
+@pytest.mark.parametrize("msg, expected", [
+    ({"type": "window.hide"}, True),  # Esc: hand the keyboard back to your previous app
+    ({"type": "window.hide", "refocus": False}, False),  # clicked into another app: stay there
+])
+async def test_window_hide_refocus(tmp_path, msg, expected):
+    from jarvis.config import Settings
+    from jarvis.store import Store
+
+    core = Core(Settings(tmp_path / "settings.json"), Store(tmp_path / "store"), providers_factory=lambda s: [])
+    core.shell = _FakeShell()
+    await core.handle(msg)
+    assert core.shell.hides == [expected]
+
+
+def test_hide_on_blur_defaults_on(tmp_path):
+    from jarvis.config import Settings
+
+    assert Settings(tmp_path / "settings.json").get()["behaviour"]["hide_on_blur"] is True

@@ -143,7 +143,7 @@ class Core:
                 await self.start_ask(text)
         elif kind == "window.hide":
             if self.shell:
-                await asyncio.to_thread(self.shell.hide)
+                await asyncio.to_thread(self.shell.hide, bool(msg.get("refocus", True)))
         elif kind == "cancel":
             if self.current and not self.current.done():
                 self.current.cancel()

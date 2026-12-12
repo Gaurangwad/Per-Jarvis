@@ -6,9 +6,9 @@ export const inTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS
 // (core/jarvis/shell.py). It has no transparency, so it gets a themed backdrop.
 if (typeof document !== "undefined" && !inTauri()) document.documentElement.classList.add("shell");
 
-let shellHide: (() => void) | null = null;
+let shellHide: ((refocus: boolean) => void) | null = null;
 /** How to hide the window when not in Tauri: App passes "ask the core". */
-export function onShellHide(fn: () => void) {
+export function onShellHide(fn: (refocus: boolean) => void) {
   shellHide = fn;
 }
 
@@ -20,10 +20,11 @@ export async function showWindow() {
   await w.setFocus();
 }
 
-/** Hidden, never closed, so the next summon is instant. */
-export async function hideWindow() {
+/** Hidden, never closed, so the next summon is instant. `refocus`: hand the keyboard
+ *  back to the app you were in (not when you already clicked into another one). */
+export async function hideWindow(refocus = true) {
   if (!inTauri()) {
-    shellHide?.();
+    shellHide?.(refocus);
     return;
   }
   const { getCurrentWindow } = await import("@tauri-apps/api/window");
