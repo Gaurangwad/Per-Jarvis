@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import { Cards, SourceChips } from "./components/Cards";
+import { ArrowUpIcon, GearIcon, MicIcon, StopIcon } from "./components/Icons";
 import { Orb } from "./components/Orb";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { Toasts, useToasts } from "./components/Toasts";
@@ -28,7 +29,19 @@ const TOOL_LABELS: Record<string, string> = {
   web_search: "Searching the web",
   read_page: "Reading a page",
   get_weather: "Checking the weather",
+  upcoming_events: "Checking your calendar",
+  find_meeting_slots: "Comparing calendars",
+  choose_meeting_slot: "Preparing the invite",
+  email_digest: "Reading your inbox",
+  read_email_from: "Finding that email",
 };
+
+const SUGGESTIONS = ["What's next on my calendar?", "Summarise my email", "Weather today"];
+
+function greeting() {
+  const h = new Date().getHours();
+  return h < 5 ? "Working late" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+}
 
 export default function App() {
   const [visible, setVisible] = useState<Visibility>("true");
@@ -126,6 +139,20 @@ export default function App() {
         case "card": {
           const card = { kind: e.kind, data: e.data } as Card;
           patch(e.id, (x) => ({ ...x, cards: [...x.cards, card] }));
+          if (e.kind === "booked") {
+            // Settle the invite this booking came from, so it no longer says "not booked yet".
+            const proposal = (e.data as { proposal?: string }).proposal;
+            setExchanges((xs) =>
+              xs.map((x) => ({
+                ...x,
+                cards: x.cards.map((c) =>
+                  c.kind === "invite" && (c.data as { proposal?: string }).proposal === proposal
+                    ? ({ ...c, data: { ...(c.data as object), booked: true } } as Card)
+                    : c,
+                ),
+              })),
+            );
+          }
           break;
         }
         case "done":
@@ -174,7 +201,7 @@ export default function App() {
   useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [exchanges]);
+  }, [exchanges, showSettings]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -187,16 +214,20 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [dismiss, busy, send]);
 
-  const submit = (ev: React.FormEvent) => {
-    ev.preventDefault();
-    const text = draft.trim();
-    if (!text) return;
+  const ask = (text: string) => {
     if (status !== "open") {
       push("Core is offline. Start it with: uv run python -m jarvis", "error");
       return;
     }
     send({ type: "ask", text });
-    setDraft("");
+  };
+
+  const submit = (ev: React.FormEvent) => {
+    ev.preventDefault();
+    const text = draft.trim();
+    if (!text) return;
+    ask(text);
+    if (status === "open") setDraft("");
   };
 
   const update = (p: DeepPartial<Settings>) => send({ type: "settings.update", patch: p });
@@ -222,16 +253,23 @@ export default function App() {
           <section className="panel" aria-hidden={!isVisible}>
             <header className="panel-head">
               <span className="status-dot" data-status={status} title={`core ${status}`} />
-              <span>Jarvis</span>
-              {settings?.voice.mode === "vocal" && <span>· voice</span>}
+              <span className="wordmark">Jarvis</span>
+              {settings?.voice.mode === "vocal" && <span className="badge">Voice</span>}
               <span className="spacer" />
               <kbd>{settings?.behaviour.hotkey ?? "Ctrl+Alt+J"}</kbd>
-              <button className="btn icon" onClick={() => setShowSettings((s) => !s)} aria-pressed={showSettings}>
-                Settings
+              <button
+                className="btn icon"
+                onClick={() => setShowSettings((s) => !s)}
+                aria-pressed={showSettings}
+                aria-label="Settings"
+                title="Settings"
+              >
+                <GearIcon />
               </button>
             </header>
 
             {showSettings && settings ? (
+              <div className="view" key="settings">
               <SettingsPanel
                 settings={settings}
                 usage={usage}
@@ -246,18 +284,31 @@ export default function App() {
                   setExchanges([]);
                 }}
               />
+              </div>
             ) : (
-              <div className="scroll" ref={scrollRef}>
+              <div className="scroll view" key="chat" ref={scrollRef}>
                 {exchanges.length === 0 && (
-                  <div className="question">
-                    {status === "open"
-                      ? "Ask me anything. Try “what's the weather?” or “latest news on Chandrayaan”."
-                      : "Waiting for the core on 127.0.0.1:8765…"}
+                  <div className="empty">
+                    <div className="empty-title">{status === "open" ? `${greeting()}.` : "Waking up…"}</div>
+                    <div className="empty-sub">
+                      {status === "open"
+                        ? "Ask anything, or try one of these."
+                        : "Waiting for the core on 127.0.0.1:8765."}
+                    </div>
+                    {status === "open" && (
+                      <div className="chips">
+                        {SUGGESTIONS.map((s) => (
+                          <button key={s} className="chip suggestion" onClick={() => ask(s)}>
+                            {s}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
                 {exchanges.map((x) => (
-                  <article key={x.id} style={{ display: "contents" }}>
-                    <div className="question">{x.question}</div>
+                  <article key={x.id} className="exchange">
+                    <div className="bubble">{x.question}</div>
                     {x.notices.map((n, i) => (
                       <div key={i} className="notice">
                         {n}
@@ -269,7 +320,13 @@ export default function App() {
                         <Markdown>{x.answer}</Markdown>
                       </div>
                     )}
-                    {x.activeTool && <div className="notice">{TOOL_LABELS[x.activeTool] ?? x.activeTool}…</div>}
+                    {(x.activeTool || (x === latest && orb === "thinking" && !x.answer && !x.error && !x.provider)) && (
+                      <div className="status-line" key={x.activeTool ?? "thinking"}>
+                        <span className="shimmer">
+                          {x.activeTool ? (TOOL_LABELS[x.activeTool] ?? x.activeTool) : "Thinking"}…
+                        </span>
+                      </div>
+                    )}
                     {x.error && <div className="error">{x.error}</div>}
                     <SourceChips sources={x.sources} />
                     {x.provider && x === latest && (
@@ -284,6 +341,7 @@ export default function App() {
 
             <form className="composer" onSubmit={submit}>
               <input
+                className="field"
                 ref={inputRef}
                 autoFocus
                 value={draft}
@@ -299,16 +357,16 @@ export default function App() {
                   aria-label="Speak a question"
                   title="Speak a question"
                 >
-                  Mic
+                  <MicIcon />
                 </button>
               )}
               {busy ? (
-                <button type="button" className="btn" onClick={() => send({ type: "cancel" })}>
-                  Stop
+                <button type="button" className="send stop" onClick={() => send({ type: "cancel" })} aria-label="Stop" title="Stop (Esc)">
+                  <StopIcon />
                 </button>
               ) : (
-                <button type="submit" className="btn primary">
-                  Ask
+                <button type="submit" className="send" disabled={!draft.trim()} aria-label="Ask" title="Ask (Enter)">
+                  <ArrowUpIcon />
                 </button>
               )}
             </form>

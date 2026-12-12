@@ -1,6 +1,9 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { Card, HudMessage, Source, WeatherData } from "../lib/protocol";
 import { openExternal } from "../lib/tauri";
+import { CalendarIcon, DrawnCheck, KeyIcon, LinkIcon, MailIcon, SunIcon, VideoIcon } from "./Icons";
+
+type Act = (msg: HudMessage) => void;
 
 export function SourceChips({ sources }: { sources: Source[] }) {
   if (!sources.length) return null;
@@ -8,6 +11,7 @@ export function SourceChips({ sources }: { sources: Source[] }) {
     <div className="chips">
       {sources.slice(0, 6).map((s) => (
         <button key={s.url} className="chip" title={s.url} onClick={() => openExternal(s.url)}>
+          <LinkIcon />
           {hostname(s.url)}
         </button>
       ))}
@@ -23,21 +27,36 @@ function hostname(url: string) {
   }
 }
 
+/** Eyebrow shared by every card: icon, label, optional right-side note. */
+function CardHead({ icon, label, note }: { icon: ReactNode; label: string; note?: ReactNode }) {
+  return (
+    <div className="card-head">
+      <span className="card-icon">{icon}</span>
+      <span>{label}</span>
+      {note && <span className="card-note">{note}</span>}
+    </div>
+  );
+}
+
 function WeatherCard({ data }: { data: WeatherData }) {
   return (
     <div className="card weather">
-      <div className="temp mono">{data.temperature}°</div>
-      <div className="cond">{data.conditions}</div>
-      <div className="sub">
-        {data.location} · <span className="mono">H {data.high}° L {data.low}°</span> · feels{" "}
-        <span className="mono">{data.feels_like}°</span>
+      <CardHead icon={<SunIcon />} label="Weather" note={data.location} />
+      <div className="weather-body">
+        <div className="temp mono">{data.temperature}°</div>
+        <div>
+          <div className="cond">{data.conditions}</div>
+          <div className="sub mono">
+            H {data.high}° · L {data.low}° · feels {data.feels_like}°
+          </div>
+        </div>
       </div>
       <div className="rain">
         {data.rain_chance > 0 ? (
           <>
             <span className="mono">{data.rain_chance}%</span> chance of rain
             {data.rain_time ? ` around ${data.rain_time}` : ""}
-            {data.umbrella ? ", carry an umbrella." : "."}
+            {data.umbrella ? ". Carry an umbrella." : "."}
           </>
         ) : (
           "No rain expected today."
@@ -47,7 +66,7 @@ function WeatherCard({ data }: { data: WeatherData }) {
   );
 }
 
-// ---------- Mail + calendar cards ----------
+// ---------- Mail + calendar ----------
 
 interface CalEvent { title: string; start: string; end: string; all_day: boolean; link: string | null }
 interface Slot { start: string; end: string; label: string }
@@ -66,29 +85,41 @@ function dayLabel(iso: string) {
   return dayFmt.format(d);
 }
 
+/** "Mon 14 Dec, 1:00–1:30 pm" → ["Mon 14 Dec", "1:00–1:30 pm"] */
+function splitLabel(label: string): [string, string] {
+  const i = label.indexOf(", ");
+  return i < 0 ? [label, ""] : [label.slice(0, i), label.slice(i + 2)];
+}
+
 function MeetingsCard({ events }: { events: CalEvent[] }) {
-  if (!events.length) return <div className="card"><div className="sub">Nothing on the calendar.</div></div>;
-  let lastDay = "";
+  const days: [string, CalEvent[]][] = [];
+  for (const e of events) {
+    const d = dayLabel(e.start);
+    const last = days[days.length - 1];
+    if (last && last[0] === d) last[1].push(e);
+    else days.push([d, [e]]);
+  }
   return (
-    <div className="card list">
-      {events.map((e, i) => {
-        const day = dayLabel(e.start);
-        const header = day !== lastDay ? <div className="list-day">{(lastDay = day)}</div> : null;
-        return (
-          <div key={i}>
-            {header}
-            <div className="list-row">
+    <div className="card">
+      <CardHead icon={<CalendarIcon />} label="Calendar" note={events.length ? `${events.length} upcoming` : undefined} />
+      {!events.length && <div className="empty-note">Nothing on the calendar. Clear skies.</div>}
+      {days.map(([day, evs]) => (
+        <div key={day} className="group">
+          <div className="group-title">{day}</div>
+          {evs.map((e, i) => (
+            <div key={i} className="list-row">
               <span className="mono when">{e.all_day ? "All day" : timeFmt.format(new Date(e.start))}</span>
               <span className="what">{e.title}</span>
               {e.link && (
-                <button className="chip" onClick={() => openExternal(e.link!)}>
+                <button className="chip join" onClick={() => openExternal(e.link!)}>
+                  <VideoIcon />
                   Join
                 </button>
               )}
             </div>
-          </div>
-        );
-      })}
+          ))}
+        </div>
+      ))}
     </div>
   );
 }
@@ -101,16 +132,22 @@ const GROUPS: [keyof Digest["groups"], string][] = [
 
 function DigestCard({ d }: { d: Digest }) {
   return (
-    <div className="card list">
-      <div className="list-head">
-        <span className="mono">{d.total}</span> unread · last {d.hours} h
-        <span className="sub"> · {d.summarizer === "model" ? "summarised on this laptop" : "grouped by rules"}</span>
-      </div>
+    <div className="card">
+      <CardHead
+        icon={<MailIcon />}
+        label="Inbox"
+        note={
+          <>
+            <span className="mono">{d.total}</span> unread · {d.hours} h
+          </>
+        }
+      />
+      {d.total === 0 && <div className="empty-note">Inbox zero, or near enough.</div>}
       {GROUPS.map(([key, title]) =>
         d.groups[key].length ? (
           <div key={key} className={`group group-${key}`}>
-            <div className="list-day">
-              {title} <span className="mono">{d.groups[key].length}</span>
+            <div className="group-title">
+              {title} <span className="count mono">{d.groups[key].length}</span>
             </div>
             {d.groups[key].slice(0, key === "promotions" ? 3 : 8).map((x) => (
               <div key={x.id} className="list-row">
@@ -120,56 +157,86 @@ function DigestCard({ d }: { d: Digest }) {
           </div>
         ) : null,
       )}
+      <div className="fine">{d.summarizer === "model" ? "Summarised on this laptop" : "Grouped on this laptop"}</div>
     </div>
   );
 }
 
-function EmailCard({ data }: { data: { from: string; subject: string; summary: string } }) {
+function EmailCard({ data }: { data: { from: string; subject: string } }) {
   return (
     <div className="card">
-      <div className="sub">{data.from}</div>
-      <div className="cond">{data.subject}</div>
+      <CardHead icon={<MailIcon />} label="Email" note={data.from} />
+      <div className="title">{data.subject}</div>
     </div>
   );
 }
 
 function SlotsCard({ data, act }: { data: { proposal: string; person: string; minutes: number; options: Slot[] }; act: Act }) {
+  const [picked, setPicked] = useState<number | null>(null);
   return (
     <div className="card">
-      <div className="sub">
-        {data.minutes} min with {data.person} · pick a time
-      </div>
-      <div className="row actions">
-        {data.options.map((o, i) => (
-          <button key={o.start} className="btn" onClick={() => act({ type: "booking.choose", proposal: data.proposal, index: i })}>
-            <span className="mono">{i + 1}</span> {o.label}
-          </button>
-        ))}
+      <CardHead icon={<CalendarIcon />} label={`${data.minutes} min with ${data.person}`} note="Pick a time" />
+      <div className="slot-grid">
+        {data.options.map((o, i) => {
+          const [day, time] = splitLabel(o.label);
+          return (
+            <button
+              key={o.start}
+              className="slot-tile"
+              aria-pressed={picked === i}
+              onClick={() => {
+                setPicked(i);
+                act({ type: "booking.choose", proposal: data.proposal, index: i });
+              }}
+            >
+              <span className="slot-num mono">{i + 1}</span>
+              <span className="slot-day">{day}</span>
+              <span className="slot-time mono">{time}</span>
+            </button>
+          );
+        })}
       </div>
     </div>
   );
 }
 
-function InviteCard({ data, act }: { data: { proposal: string; title: string; person: string; email: string; label: string }; act: Act }) {
-  const [sent, setSent] = useState(false);
+function InviteCard({ data, act }: { data: { proposal: string; title: string; person: string; email: string; label: string; booked?: boolean }; act: Act }) {
+  const [pending, setState] = useState<"ready" | "booking" | "cancelled">("ready");
+  const state = data.booked ? "booked" : pending;
+  const [day, time] = splitLabel(data.label);
   return (
-    <div className="card invite">
-      <div className="cond">{data.title}</div>
-      <div className="sub">
-        <span className="mono">{data.label}</span> · {data.person} ({data.email}) will get an invite with a Meet link
+    <div className="card invite" data-state={state}>
+      <CardHead icon={<CalendarIcon />} label="Invite" note={state === "booked" ? "Booked" : state === "cancelled" ? "Cancelled" : "Not booked yet"} />
+      <div className="title">{data.title}</div>
+      <div className="when-line">
+        <span>{day}</span>
+        <span className="mono">{time}</span>
       </div>
-      <div className="row actions">
+      <div className="sub">
+        {data.person} · {data.email} · Google Meet link included
+      </div>
+      <div className="actions">
         <button
           className="btn primary"
-          disabled={sent}
+          disabled={state !== "ready"}
           onClick={() => {
-            setSent(true);
+            setState("booking");
             act({ type: "booking.confirm", proposal: data.proposal });
           }}
         >
-          Confirm booking
+          {/* Keyed so the label swap crossfades with a short blur instead of snapping. */}
+          <span key={state} className="swap">
+            {state === "booked" ? "Booked" : state === "booking" ? "Booking…" : "Confirm booking"}
+          </span>
         </button>
-        <button className="btn" disabled={sent} onClick={() => act({ type: "booking.cancel", proposal: data.proposal })}>
+        <button
+          className="btn"
+          disabled={state !== "ready"}
+          onClick={() => {
+            setState("cancelled");
+            act({ type: "booking.cancel", proposal: data.proposal });
+          }}
+        >
           Cancel
         </button>
       </div>
@@ -178,15 +245,31 @@ function InviteCard({ data, act }: { data: { proposal: string; title: string; pe
 }
 
 function BookedCard({ data }: { data: { title: string; label: string; person: string; link?: string; html_link?: string } }) {
+  const [day, time] = splitLabel(data.label);
   return (
     <div className="card booked">
-      <div className="cond">Booked: {data.title}</div>
-      <div className="sub">
-        <span className="mono">{data.label}</span> · with {data.person}
+      <div className="booked-row">
+        <DrawnCheck />
+        <div>
+          <div className="title">Booked · {data.title}</div>
+          <div className="sub">
+            {day} · <span className="mono">{time}</span> · invite sent to {data.person}
+          </div>
+        </div>
       </div>
-      <div className="row actions">
-        {data.link && <button className="chip" onClick={() => openExternal(data.link!)}>Meet link</button>}
-        {data.html_link && <button className="chip" onClick={() => openExternal(data.html_link!)}>Open in Calendar</button>}
+      <div className="actions">
+        {data.link && (
+          <button className="chip" onClick={() => openExternal(data.link!)}>
+            <VideoIcon />
+            Meet link
+          </button>
+        )}
+        {data.html_link && (
+          <button className="chip" onClick={() => openExternal(data.html_link!)}>
+            <CalendarIcon />
+            Open in Calendar
+          </button>
+        )}
       </div>
     </div>
   );
@@ -196,11 +279,9 @@ function DraftCard({ data }: { data: { person: string; email: string; text: stri
   const [copied, setCopied] = useState(false);
   return (
     <div className="card">
-      <div className="sub">
-        {data.person}'s calendar is private. Here's a message with your free slots to send yourself:
-      </div>
+      <CardHead icon={<MailIcon />} label="Draft to send yourself" note={`${data.person}'s calendar is private`} />
       <p className="draft">{data.text}</p>
-      <div className="row actions">
+      <div className="actions">
         <button
           className="btn"
           onClick={async () => {
@@ -208,7 +289,9 @@ function DraftCard({ data }: { data: { person: string; email: string; text: stri
             setCopied(true);
           }}
         >
-          {copied ? "Copied" : "Copy message"}
+          <span key={String(copied)} className="swap">
+            {copied ? "Copied" : "Copy message"}
+          </span>
         </button>
       </div>
     </div>
@@ -218,8 +301,9 @@ function DraftCard({ data }: { data: { person: string; email: string; text: stri
 function GoogleAuthCard({ data, act }: { data: { message: string }; act: Act }) {
   return (
     <div className="card">
+      <CardHead icon={<KeyIcon />} label="Google" />
       <div className="sub">{data.message}</div>
-      <div className="row actions">
+      <div className="actions">
         <button className="btn primary" onClick={() => act({ type: "google.auth" })}>
           Connect Google
         </button>
@@ -227,8 +311,6 @@ function GoogleAuthCard({ data, act }: { data: { message: string }; act: Act }) 
     </div>
   );
 }
-
-type Act = (msg: HudMessage) => void;
 
 export function Cards({ cards, act }: { cards: Card[]; act: Act }) {
   if (!cards.length) return null;

@@ -72,6 +72,7 @@ function Toast({ t, onDismiss }: { t: ToastItem; onDismiss: () => void }) {
 
   return (
     <div ref={ref} className="toast" data-level={t.level} data-leaving={t.leaving ? "true" : "false"} role="status">
+      <span className="toast-dot" />
       {t.message}
     </div>
   );
