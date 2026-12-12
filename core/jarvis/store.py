@@ -24,6 +24,10 @@ CREATE TABLE IF NOT EXISTS usage (
     requests INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (day, provider)
 );
+CREATE TABLE IF NOT EXISTS kv (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ts TEXT NOT NULL,
@@ -58,6 +62,25 @@ class Store:
                 (f"{day}%",),
             ).fetchall()
         return [{"ts": r[0], "task": r[1], "result": r[2]} for r in rows]
+
+    # --- small key/value state (job last-run days, cached locality) ---------
+    def kv_get(self, key: str, default: Any = None) -> Any:
+        with self._lock:
+            row = self._db.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
+        return json.loads(row[0]) if row else default
+
+    def kv_set(self, key: str, value: Any) -> None:
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, json.dumps(value)),
+            )
+            self._db.commit()
+
+    def usage_for_day(self, day: str) -> dict[str, int]:
+        with self._lock:
+            rows = self._db.execute("SELECT provider, requests FROM usage WHERE day = ?", (day,)).fetchall()
+        return {r[0]: r[1] for r in rows}
 
     # --- usage counter --------------------------------------------------
     def count_request(self, provider: str) -> None:

@@ -29,6 +29,7 @@ export interface Settings {
   location: { label: string; lat: number; lon: number; timezone: string };
   look: { theme: ThemeName; orb: string; density: string; radius: number };
   mail?: { summarizer: "local" | "gemini"; hours?: number };
+  notify: NotifySettings;
   behaviour: {
     hotkey: string;
     followup_seconds: number;
@@ -36,6 +37,23 @@ export interface Settings {
     clap_sensitivity: number;
     [k: string]: unknown;
   };
+}
+
+export type NotifyChannel = "auto" | "telegram" | "ntfy" | "both" | "off";
+export interface NotifySettings {
+  channel: NotifyChannel;
+  brief: boolean;
+  summary: boolean;
+  booked: boolean;
+  digest: boolean;
+  account: boolean;
+  [k: string]: unknown;
+}
+/** Which push channels have their secrets saved (the secrets never reach the HUD). */
+export interface NotifyStatus {
+  telegram: boolean;
+  ntfy: boolean;
+  last_error?: string | null;
 }
 
 export type Usage = Record<string, number>;
@@ -49,10 +67,11 @@ export type CoreEvent =
       providers: string[];
       voice?: { enabled: boolean; mic: boolean };
       google?: { client: boolean; signed_in: boolean };
+      notify?: NotifyStatus;
     }
   | { type: "summon"; via: "hotkey" | "clap" | "api" }
   | { type: "state"; value: OrbState }
-  | { type: "ask"; id: string; text: string }
+  | { type: "ask"; id: string; text: string; origin?: "jarvis" }
   | { type: "token"; id: string; text: string }
   | { type: "reset"; id: string }
   | { type: "notice"; id: string; text: string }
@@ -77,6 +96,8 @@ export type HudMessage =
   | { type: "booking.confirm"; proposal: string }
   | { type: "booking.cancel"; proposal: string }
   | { type: "google.auth" }
+  | { type: "ops.run"; job: "brief" | "summary" }
+  | { type: "notify.test" }
   | { type: "settings.update"; patch: DeepPartial<Settings> }
   | { type: "history.clear" }
   | { type: "ping" };

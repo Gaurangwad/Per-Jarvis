@@ -22,8 +22,8 @@ the core sends over the WebSocket. The full event protocol is at the top of
 | 2. Brain + HUD | Gemini → Groq → Ollama router, streaming, web search + read page, source chips, weather card | ✅ done (needs a key to try) |
 | 3. Voice + clap | clap detector, Whisper, Kokoro / edge-tts, follow-up window, barge-in | ✅ done (verified with injected audio; see mic note) |
 | 4. Mail + calendar | Google OAuth, email digest, free/busy booking with confirm | ✅ built (tested against a fake Google; needs your Google Cloud client to go live) |
-| 5. Daily ops | 10:00 weather brief, Telegram pushes, task log, nightly summary | ⏳ next |
-| 6. Customise + polish | full settings panel, voice picker, autostart | — |
+| 5. Daily ops | 10:00 weather brief, Telegram pushes, task log, nightly summary | ✅ built (gate: the brief arrives on your phone; needs your Telegram bot) |
+| 6. Customise + polish | full settings panel, voice picker, autostart | ⏳ next |
 
 Already there ahead of schedule: local commands (`vocal`, `text mode`, `wit on/off`,
 `switch to Indian accent`, `new chat`), theme presets (Arc Reactor, Mark 42 Gold, Stealth,
@@ -145,6 +145,47 @@ What it can do:
 Why contacts scopes: the plan lists only mail and calendar scopes, but finding "Rahul"'s email
 address needs read-only contacts access. Without them, give an email address instead of a name.
 
+## Daily ops: brief, summary, phone pushes
+
+- **10:00 morning brief**: where you are (Windows location, then one OpenStreetMap lookup a
+  day), the weather and peak chance of rain, your next three meetings and your unread count. It
+  shows in the HUD, is spoken (if "Spoken" is on) and is pushed to your phone. Say "brief me" any
+  time for the same thing on screen, without a push.
+- **21:00 day summary**: the day's task log becomes `Documents\Jarvis\daily\YYYY-MM-DD.md`, with
+  a short recap on top that is also pushed to your phone. Say "summarise my day" to write it now.
+- **Pushes**: meeting booked (high priority), mail digest ready, brief, summary, and "Google
+  sign-in expired" (at most once a day). Each kind can be turned off under Settings → Phone.
+- If the laptop was asleep at 10:00, the brief still comes when the core is back within 4 hours.
+  A summary missed overnight is written (without a push) the next time the core starts. Change
+  the times, or turn either off, under Settings → Daily.
+
+Location needs Settings → Privacy & security → Location → "Let desktop apps access your
+location" turned on. Without it, Jarvis uses the fixed point under `location` in
+`settings.json` (central Bengaluru). Set `location.auto` to `false` to never look it up.
+
+### Telegram (main channel)
+
+```powershell
+cd core
+uv run python -m jarvis.ops.notify telegram
+```
+
+It asks you to make a bot with **@BotFather** in Telegram (`/newbot`), paste its token (hidden
+input), then send your new bot any message from your iPhone. It finds your chat id, saves both
+to Credential Manager and sends you a "connected" message. `... notify test` sends a test push;
+so does **Send test push** in Settings.
+
+### ntfy (backup)
+
+```powershell
+uv run python -m jarvis.ops.notify ntfy
+```
+
+This makes a long random topic, saves it to Credential Manager, and prints it once so you can
+subscribe in the ntfy iPhone app. Treat the topic like a password. With the channel on
+**Auto**, ntfy is used only when Telegram isn't set up or fails. **Both** sends every push to
+both.
+
 ## Tests
 
 ```powershell
@@ -157,7 +198,10 @@ npm run build
 The core tests cover the clap detector (double clap, applause, speech rejection, cancel), speech endpointing, sentence chunking, provider fallback (429, mid-stream failure), the tool-call loop, the
 cache, commands, weather parsing, the WebSocket round trip and the origin check, free-slot
 finding, the email digest rules, mail and booking phrases, and that a meeting is booked only
-after the user's confirm (against a fake Google).
+after the user's confirm (against a fake Google). Phase 5 adds: Telegram first with ntfy as
+backup, push categories, no email text in pushes, the brief with an expired Google sign-in, the
+once-a-day location lookup, the summary (model recap, rules fallback, no sender names sent to
+the model), and the daily clock's grace windows. Tests can never reach a real phone.
 
 ## Privacy and safety
 
@@ -172,5 +216,11 @@ after the user's confirm (against a fake Google).
   running, the local model writes the summaries; without it, simple rules group the mail. Email
   text is never stored in the chat history the cloud brain sees. You can opt in to Gemini
   summaries in Settings.
+- Pushes are one-line status notes: counts, your own meetings, the weather. Never email
+  senders, subjects or text. The Telegram token, chat id and ntfy topic sit in Credential
+  Manager, and request logging is off so the token never reaches a log.
+- The day-summary recap is written by the brain from counts and your bookings only. The full
+  log (including who an email you read was from) stays in the local file.
+- Location: coordinates go to OpenStreetMap rounded to about 1 km, at most once a day.
 - Booking needs you: the cloud model has no tool that books. It can only propose slots. "confirm"
   is matched on the laptop from your own words or click, and books exactly once.

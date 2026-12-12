@@ -43,6 +43,11 @@ class GoogleAPI:
         ids = [m["id"] for m in data.get("messages", [])]
         return list(await asyncio.gather(*(self.message_meta(i) for i in ids)))
 
+    async def unread_count(self) -> int:
+        """Unread messages in the inbox: one cheap call, no message content."""
+        data = await self._request("GET", f"{GMAIL}/labels/INBOX")
+        return int(data.get("messagesUnread", 0))
+
     async def message_meta(self, msg_id: str) -> dict[str, Any]:
         params = [("format", "metadata")] + [
             ("metadataHeaders", h) for h in ("From", "To", "Subject", "Date", "List-Unsubscribe")

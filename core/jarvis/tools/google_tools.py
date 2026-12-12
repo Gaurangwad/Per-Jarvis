@@ -42,6 +42,9 @@ async def run_digest(core: "Core", hours: int | None = None) -> tuple[str, dict[
     digest = await build_digest(messages, {**settings, "mail": {**settings.get("mail", {}), "hours": hours}})
     counts = {k: len(v) for k, v in digest["groups"].items()}
     core.store.log_task("email digest", {"unread": digest["total"], **counts})
+    # Counts only: no sender, subject or text ever goes in a push.
+    reply = counts.get("needs_reply", 0)
+    await core.notifier.push("digest", f"Mail digest ready: {digest['total']} unread, {reply} need{'s' if reply == 1 else ''} a reply")
     # The card holds the full digest; the reply is the short spoken-style summary.
     return digest_text(digest, vocal=True), {"kind": "digest", "data": digest}
 

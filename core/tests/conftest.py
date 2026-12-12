@@ -59,6 +59,14 @@ def make_provider(name: str, script: list[Any]) -> Provider:
     return Provider(name=name, model=f"{name}-model", client=FakeClient(script))
 
 
+@pytest.fixture(autouse=True)
+def no_real_pushes(monkeypatch):
+    """Tests must never reach a real phone: hide any saved Telegram / ntfy secrets."""
+    import jarvis.ops.notify as notify
+
+    monkeypatch.setattr(notify, "get_secret", lambda name: None)
+
+
 @pytest.fixture
 def tmp_env(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))

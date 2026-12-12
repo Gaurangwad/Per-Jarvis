@@ -10,6 +10,7 @@ Core -> HUD events
   notice     {id, text}              e.g. "gemini unavailable, trying groq"
   tool       {id, name, args}        a tool started
   sources    {id, items: [{title, url}]}
+  ask        {id, text, origin?}     origin "jarvis" = Jarvis spoke first (morning brief, day summary)
   card       {id, kind, data}
   done       {id, provider}
   error      {id, message}
@@ -23,8 +24,10 @@ HUD -> core
   ask {text} | cancel | listen | voice.sample | settings.update {patch} | history.clear | ping
   booking.choose {proposal, index} | booking.confirm {proposal} | booking.cancel {proposal}
   google.auth                       run the Google sign-in in the browser
+  ops.run {job: brief | summary}    run a daily job now, phone push included
+  notify.test                       send a test push to the phone
 
-Card kinds: weather, meetings, digest, email, slots, invite, booked, draft, google_auth
+Card kinds: weather, meetings, digest, email, slots, invite, booked, draft, google_auth, brief, summary
 """
 
 from __future__ import annotations
@@ -46,6 +49,9 @@ from .google.api import GoogleAPI
 from .google.auth import GoogleAuth, NeedsGoogleAuth
 from .hotkey import GlobalHotkey
 from .mail.intents import match_booking, match_mail
+from .ops.daily import DailyRunner
+from .ops.intents import match_ops
+from .ops.notify import Notifier, configured
 from .store import Store
 from .tools import default_tools
 from .tools.google_tools import google_tools, run_digest, run_read_from
@@ -93,6 +99,8 @@ class Core:
         self.google_auth = GoogleAuth()
         self.google = google_api or GoogleAPI(self.google_auth.access_token)
         self.scheduler = Scheduler(self.google, self.settings.get, self.store)
+        self.notifier = Notifier(self.settings.get)
+        self.daily = DailyRunner(self)
         tools = default_tools(self.settings.get) + google_tools(self)
         self.brain = Brain(self.settings.get, self.store, tools, providers_factory=providers_factory)
         self.current: asyncio.Task | None = None
@@ -108,6 +116,7 @@ class Core:
             "providers": [p.name for p in build_providers(self.settings.get())],
             "voice": {"enabled": self.voice is not None, "mic": bool(self.voice and self.voice.mic_ok)},
             "google": {"client": GoogleAuth.has_client(), "signed_in": GoogleAuth.signed_in()},
+            "notify": {**configured(), "last_error": self.notifier.last_error},
         }
 
     async def summon(self, via: str) -> None:
@@ -150,6 +159,12 @@ class Core:
             await self.start_ask(text)
         elif kind == "google.auth":
             asyncio.create_task(self._google_sign_in())
+        elif kind == "ops.run":
+            job = msg.get("job")
+            if job in ("brief", "summary"):
+                asyncio.create_task(self._run_job(job))
+        elif kind == "notify.test":
+            asyncio.create_task(self._test_push())
         elif kind == "history.clear":
             self.store.clear_history()
             await self.hub.broadcast({"type": "toast", "message": "Conversation cleared", "level": "info"})
@@ -203,9 +218,20 @@ class Core:
 
         booking = match_booking(text) if self.scheduler.pending() else None
         mail = None if booking else match_mail(text)
-        if not (booking or mail):
+        ops = None if (booking or mail) else match_ops(text)
+        if not (booking or mail or ops):
             return False
         try:
+            if ops == "brief":
+                from .ops.brief import run_brief
+
+                brief = await run_brief(self, push=False)  # you're at the laptop: no phone ping
+                reply, card = brief.spoken, brief.card
+            elif ops == "summary":
+                from .ops.summary import run_summary, summary_card
+
+                summary = await run_summary(self, self.daily.now().date(), push=False)
+                reply, card = summary.recap, summary_card(summary)
             if booking and booking.kind == "pick":
                 result = self.scheduler.choose(booking.option - 1)
                 card = result.card
@@ -216,6 +242,7 @@ class Core:
                 if data:
                     card = {"kind": "booked", "data": data}
                     toast = ("Meeting booked", "success")
+                    await self.notifier.push("booked", f"Meeting booked: {data.get('title') or 'meeting'} with {data.get('person', '?')}, {data.get('label', '')}".rstrip(", "), "high")
             elif booking and booking.kind == "cancel":
                 reply = self.scheduler.cancel()
             elif mail and mail.kind == "digest":
@@ -231,7 +258,9 @@ class Core:
 
         if card:
             await emit({"type": "card", "id": ask_id, **card})
-        await emit({"type": "token", "id": ask_id, "text": reply or ""})
+        # The brief and summary cards say it all on screen; the words are for vocal mode (and history).
+        card_only = ops and self.settings.get()["voice"].get("mode") != "vocal"
+        await emit({"type": "token", "id": ask_id, "text": "" if card_only else (reply or "")})
         await emit({"type": "done", "id": ask_id, "provider": "local"})
         if toast:
             await emit({"type": "toast", "message": toast[0], "level": toast[1]})
@@ -242,6 +271,35 @@ class Core:
             self.store.add_message("user", text)
             self.store.add_message("assistant", "(Shown on screen; mail content kept on the laptop.)")
         return True
+
+    async def announce(self, label: str, text: str, card: dict[str, Any] | None = None) -> None:
+        """An exchange Jarvis starts itself (morning brief, day summary)."""
+        ask_id = uuid.uuid4().hex[:8]
+        emit = self.hub.broadcast
+        await emit({"type": "ask", "id": ask_id, "text": label, "origin": "jarvis"})
+        if card:
+            await emit({"type": "card", "id": ask_id, **card})
+        if not card or self.settings.get()["voice"].get("mode") == "vocal":  # vocal mode speaks the tokens
+            await emit({"type": "token", "id": ask_id, "text": text})
+        await emit({"type": "done", "id": ask_id, "provider": "local"})
+
+    async def _run_job(self, job: str) -> None:
+        try:
+            await self.daily.run_job(job)
+        except Exception as exc:
+            log.exception("job %s failed", job)
+            await self.hub.broadcast({"type": "toast", "message": f"{job} failed: {exc}", "level": "error"})
+            return
+        await self.hub.broadcast(self.hello())  # refreshes the push status in settings
+
+    async def _test_push(self) -> None:
+        result = await self.notifier.push("test", "Test push from Jarvis. Phone alerts work.")
+        if result.ok:
+            await self.hub.broadcast({"type": "toast", "message": "Test push sent via " + " and ".join(result.sent), "level": "success"})
+        else:
+            why = result.skipped or "; ".join(f"{k}: {v}" for k, v in result.failed.items())
+            await self.hub.broadcast({"type": "toast", "message": f"Push not sent: {why}", "level": "error"})
+        await self.hub.broadcast(self.hello())
 
     async def _google_sign_in(self) -> None:
         await self.hub.broadcast({"type": "toast", "message": "Opening Google sign-in in your browser…", "level": "info"})
@@ -254,7 +312,8 @@ class Core:
         await self.hub.broadcast(self.hello())
 
 
-def create_app(core: Core | None = None, enable_hotkey: bool = True, enable_voice: bool = False) -> FastAPI:
+def create_app(core: Core | None = None, enable_hotkey: bool = True, enable_voice: bool = False,
+               enable_daily: bool = False) -> FastAPI:
     core = core or Core()
 
     @asynccontextmanager
@@ -269,7 +328,10 @@ def create_app(core: Core | None = None, enable_hotkey: bool = True, enable_voic
 
             core.voice = VoiceEngine(core, asyncio.get_running_loop())
             core.voice.start()
+        if enable_daily:
+            core.daily.start()
         yield
+        core.daily.stop()
         if core.hotkey:
             core.hotkey.stop()
         if core.voice:

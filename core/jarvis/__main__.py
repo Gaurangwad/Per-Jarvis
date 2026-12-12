@@ -18,6 +18,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--no-hotkey", action="store_true", help="don't register Ctrl+Alt+J")
     parser.add_argument("--no-voice", action="store_true", help="no mic, clap wake or speech")
+    parser.add_argument("--no-daily", action="store_true", help="no 10:00 brief or 21:00 summary")
     parser.add_argument("--debug", action="store_true")
     args = parser.parse_args()
 
@@ -25,12 +26,15 @@ def main() -> None:
         level=logging.DEBUG if args.debug else logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    # httpx logs every request URL at INFO, and Telegram URLs carry the bot token.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("jarvis").info("data folder: %s", data_dir())
 
     from .server import create_app
 
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
-    app = create_app(enable_hotkey=not args.no_hotkey, enable_voice=not args.no_voice)
+    app = create_app(enable_hotkey=not args.no_hotkey, enable_voice=not args.no_voice,
+                     enable_daily=not args.no_daily)
     # Bind to loopback only: the core is never reachable from the network.
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 

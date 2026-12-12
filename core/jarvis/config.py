@@ -56,6 +56,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "max_tool_rounds": 5,
     },
     "location": {
+        "auto": True,  # Windows location -> one OpenStreetMap lookup a day; else the fixed point below
         "label": "Bengaluru",
         "lat": 12.97,
         "lon": 77.59,
@@ -74,6 +75,19 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "followup_seconds": 8,
         "morning_brief": "10:00",
         "nightly_summary": "21:00",
+        "brief_enabled": True,
+        "brief_spoken": True,  # say the brief out loud when the laptop is awake
+        "summary_enabled": True,
+    },
+    "notify": {
+        "channel": "auto",  # auto (Telegram, else ntfy) | telegram | ntfy | both | off
+        "ntfy_server": "https://ntfy.sh",
+        # Categories: what pings the phone. Pushes are short status lines, never email text.
+        "brief": True,
+        "summary": True,
+        "booked": True,
+        "digest": True,
+        "account": True,  # Google sign-in expired
     },
 }
 

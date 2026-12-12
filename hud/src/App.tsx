@@ -4,14 +4,17 @@ import { Cards, SourceChips } from "./components/Cards";
 import { ArrowUpIcon, GearIcon, MicIcon, StopIcon } from "./components/Icons";
 import { Orb } from "./components/Orb";
 import { SettingsPanel } from "./components/SettingsPanel";
+import { DailySettings } from "./components/DailySettings";
 import { Toasts, useToasts } from "./components/Toasts";
-import type { Card, CoreEvent, DeepPartial, OrbState, Settings, Source, Usage } from "./lib/protocol";
+import type { Card, CoreEvent, DeepPartial, NotifyStatus, OrbState, Settings, Source, Usage } from "./lib/protocol";
 import { useCore } from "./lib/socket";
 import { hideWindow, showWindow } from "./lib/tauri";
 
 interface Exchange {
   id: string;
   question: string;
+  /** "jarvis": Jarvis started this one (morning brief, day summary); `question` is its label. */
+  origin?: "jarvis";
   answer: string;
   sources: Source[];
   cards: Card[];
@@ -36,7 +39,7 @@ const TOOL_LABELS: Record<string, string> = {
   read_email_from: "Finding that email",
 };
 
-const SUGGESTIONS = ["What's next on my calendar?", "Summarise my email", "Weather today"];
+const SUGGESTIONS = ["Brief me", "What's next on my calendar?", "Summarise my email"];
 
 function greeting() {
   const h = new Date().getHours();
@@ -54,6 +57,7 @@ export default function App() {
   const [providers, setProviders] = useState<string[]>([]);
   const [mic, setMic] = useState(false);
   const [google, setGoogle] = useState({ client: false, signed_in: false });
+  const [notify, setNotify] = useState<NotifyStatus>({ telegram: false, ntfy: false });
   const levelRef = useRef<number | undefined>(undefined);
   const [showSettings, setShowSettings] = useState(false);
   const [draft, setDraft] = useState("");
@@ -97,6 +101,7 @@ export default function App() {
           setProviders(e.providers);
           setMic(Boolean(e.voice?.mic));
           setGoogle(e.google ?? { client: false, signed_in: false });
+          setNotify(e.notify ?? { telegram: false, ntfy: false });
           break;
         case "level":
           levelRef.current = e.value;
@@ -113,7 +118,7 @@ export default function App() {
           break;
         case "ask":
           setExchanges((xs) =>
-            [...xs, { id: e.id, question: e.text, answer: "", sources: [], cards: [], notices: [] }].slice(
+            [...xs, { id: e.id, question: e.text, origin: e.origin, answer: "", sources: [], cards: [], notices: [] }].slice(
               -MAX_EXCHANGES,
             ),
           );
@@ -285,6 +290,13 @@ export default function App() {
                   setExchanges([]);
                 }}
               />
+              <DailySettings
+                settings={settings}
+                status={notify}
+                update={update}
+                runJob={(job) => send({ type: "ops.run", job })}
+                testPush={() => send({ type: "notify.test" })}
+              />
               </div>
             ) : (
               <div className="scroll view" key="chat" ref={scrollRef}>
@@ -309,7 +321,13 @@ export default function App() {
                 )}
                 {exchanges.map((x) => (
                   <article key={x.id} className="exchange">
-                    <div className="bubble">{x.question}</div>
+                    {x.origin === "jarvis" ? (
+                      <div className="from-jarvis" aria-label={`From Jarvis: ${x.question}`}>
+                        From Jarvis
+                      </div>
+                    ) : (
+                      <div className="bubble">{x.question}</div>
+                    )}
                     {x.notices.map((n, i) => (
                       <div key={i} className="notice">
                         {n}
@@ -330,7 +348,7 @@ export default function App() {
                     )}
                     {x.error && <div className="error">{x.error}</div>}
                     <SourceChips sources={x.sources} />
-                    {x.provider && x === latest && (
+                    {x.provider && x === latest && !x.origin && (
                       <div className="meta mono">
                         via {x.provider}
                       </div>

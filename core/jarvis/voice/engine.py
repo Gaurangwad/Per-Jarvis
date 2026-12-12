@@ -206,7 +206,8 @@ class VoiceEngine:
                 self._speak_id = e["id"]
                 self._chunker = SentenceChunker()
                 self._answer_done = False
-                self._followup_after = True
+                # Jarvis spoke first (morning brief): no follow-up listening after it.
+                self._followup_after = e.get("origin") != "jarvis"
             else:
                 self._speak_id = None
             return

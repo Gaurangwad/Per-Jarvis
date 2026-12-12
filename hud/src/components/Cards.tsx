@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import type { Card, HudMessage, Source, WeatherData } from "../lib/protocol";
 import { openExternal } from "../lib/tauri";
 import { CalendarIcon, DrawnCheck, KeyIcon, LinkIcon, MailIcon, SunIcon, VideoIcon } from "./Icons";
+import { BriefCard, SummaryCard } from "./OpsCards";
 
 type Act = (msg: HudMessage) => void;
 
@@ -328,6 +329,8 @@ export function Cards({ cards, act }: { cards: Card[]; act: Act }) {
           case "booked": return <BookedCard key={i} data={d} />;
           case "draft": return <DraftCard key={i} data={d} />;
           case "google_auth": return <GoogleAuthCard key={i} data={d} act={act} />;
+          case "brief": return <BriefCard key={i} data={d} act={act} />;
+          case "summary": return <SummaryCard key={i} data={d} />;
           default: return null;
         }
       })}
