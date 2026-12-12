@@ -1,4 +1,5 @@
-"""SQLite: task log (feeds phone pushes + nightly summary), usage counter, chat history."""
+"""SQLite: task log (feeds phone pushes + nightly summary), usage counter, chat history,
+and the things you ask Jarvis to remember."""
 
 from __future__ import annotations
 
@@ -27,6 +28,11 @@ CREATE TABLE IF NOT EXISTS usage (
 CREATE TABLE IF NOT EXISTS kv (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS memories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts TEXT NOT NULL,
+    text TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -117,6 +123,27 @@ class Store:
                 (turns * 2,),
             ).fetchall()
         return [{"role": r[0], "content": r[1]} for r in reversed(rows)]
+
+    # --- memories ("remember my passport expires in May") ------------------
+    def add_memory(self, text: str) -> int:
+        with self._lock:
+            cur = self._db.execute(
+                "INSERT INTO memories (ts, text) VALUES (?, ?)",
+                (datetime.now().isoformat(timespec="seconds"), text.strip()),
+            )
+            self._db.commit()
+            return int(cur.lastrowid)
+
+    def memories(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._db.execute("SELECT id, ts, text FROM memories ORDER BY id DESC").fetchall()
+        return [{"id": r[0], "ts": r[1], "text": r[2]} for r in rows]
+
+    def delete_memory(self, memory_id: int) -> bool:
+        with self._lock:
+            cur = self._db.execute("DELETE FROM memories WHERE id = ?", (memory_id,))
+            self._db.commit()
+            return cur.rowcount > 0
 
     def clear_history(self) -> None:
         with self._lock:

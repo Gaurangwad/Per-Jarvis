@@ -24,6 +24,9 @@ class CommandResult:
     clear_history: bool = False
 
 
+MONTHS = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
+
+
 def _norm(text: str) -> str:
     text = text.lower().strip()
     text = re.sub(r"^(hey\s+)?jarvis[,!.\s]*", "", text)
@@ -49,6 +52,17 @@ def match_command(text: str) -> CommandResult | None:
         return CommandResult("Noted. Sarcasm on special occasions only.", {"persona": {"sarcasm": "sometimes"}})
     if t in {"no sarcasm", "sarcasm off", "stop being sarcastic"}:
         return CommandResult("Sarcasm off. Wit stays, minus the edge.", {"persona": {"sarcasm": "off"}})
+    m = re.match(r"my birthday is (?:on )?(?:the )?(\d{1,2})(?:st|nd|rd|th)? (?:of )?([a-z]+)$", t) or \
+        re.match(r"my birthday is (?:on )?([a-z]+) (\d{1,2})(?:st|nd|rd|th)?$", t)
+    if m:
+        a, b = m.groups()
+        day, month = (a, b) if a.isdigit() else (b, a)
+        mm = MONTHS.get(month[:3])
+        if mm and 1 <= int(day) <= 31:
+            return CommandResult(
+                f"Noted: {int(day)} {month.capitalize()}. Expect the dunes to dress up.",
+                {"persona": {"birthday": f"{mm:02d}-{int(day):02d}"}},
+            )
     if t in {"clear history", "new chat", "forget this conversation", "start over"}:
         return CommandResult("Fresh start. Conversation cleared.", clear_history=True)
     m = re.match(r"(?:switch|change) (?:to )?(?:an? )?([a-z ]+?) accent$", t)

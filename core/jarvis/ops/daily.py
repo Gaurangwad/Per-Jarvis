@@ -1,4 +1,5 @@
-"""The clock: runs the morning brief and the nightly summary once a day.
+"""The clock: runs the morning brief and the nightly summary once a day, and
+meeting prep ten minutes before each meeting (ops/prep.py).
 
 A plain asyncio loop instead of APScheduler: two daily jobs don't need a
 library. It ticks every 30 s in the settings timezone and remembers each
@@ -53,8 +54,11 @@ def parse_hhmm(value: Any) -> time | None:
 
 class DailyRunner:
     def __init__(self, core: "Core") -> None:
+        from .prep import MeetingPrep
+
         self.core = core
         self._task: asyncio.Task | None = None
+        self.prep = MeetingPrep(core)
 
     def now(self) -> datetime:
         tz = self.core.settings.get()["location"].get("timezone", "Asia/Kolkata")
@@ -86,6 +90,10 @@ class DailyRunner:
                     await self.run_job(job.name, day=now.date())
                 except Exception:
                     log.exception("daily job %s failed", job.name)
+        try:
+            ran += [f"prep:{t}" for t in await self.prep.tick(now)]
+        except Exception:
+            log.exception("meeting prep failed")
         return ran
 
     async def run_job(self, name: str, day: date | None = None, push: bool = True) -> None:

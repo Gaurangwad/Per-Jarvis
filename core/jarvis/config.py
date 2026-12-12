@@ -52,6 +52,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "providers": ["gemini", "groq", "ollama"],
         "gemini_model": "gemini-flash-latest",
         "groq_model": "openai/gpt-oss-120b",
+        "groq_backup_model": "openai/gpt-oss-20b",  # own rate limit: takes over on a 429
         "ollama_model": "llama3.2:3b",
         "history_turns": 20,
         "max_tool_rounds": 5,
@@ -80,6 +81,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "brief_enabled": True,
         "brief_spoken": True,  # say the brief out loud when the laptop is awake
         "summary_enabled": True,
+        "meeting_prep": True,  # a prep card 10 minutes before each meeting
+        "meeting_prep_spoken": True,  # and a one-line spoken heads-up
     },
     "notify": {
         "channel": "auto",  # auto (Telegram, else ntfy) | telegram | ntfy | both | off
@@ -90,6 +93,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "booked": True,
         "digest": True,
         "account": True,  # Google sign-in expired
+        "prep": False,  # "Meeting in 10 min: <title>" (off by default: the laptop already tells you)
     },
 }
 

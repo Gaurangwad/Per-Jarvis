@@ -1,10 +1,10 @@
 import type { DeepPartial, Settings, ThemeName, Usage } from "../lib/protocol";
-import { WORLDS, WORLD_ORDER, seasonFor } from "../themes/seasons";
+import { WORLDS, WORLD_ORDER } from "../themes/seasons";
 
 // "Auto" follows the season (themes/seasons.ts); the rest pin one world. Each swatch
 // is a tiny slice of that world's sky over its dunes.
 const THEMES: { id: ThemeName; label: string; swatch: string }[] = [
-  { id: "auto", label: `Auto · ${WORLDS[seasonFor(new Date())].name}`, swatch: "conic-gradient(#c27238, #3a5079, #f3d8a6, #e5748a, #5a737b, #47283a, #c27238)" },
+  { id: "auto", label: "Auto · follows the calendar", swatch: "conic-gradient(#c27238, #3a5079, #f3d8a6, #e5748a, #5a737b, #47283a, #c27238)" },
   ...WORLD_ORDER.map((id) => {
     const w = WORLDS[id];
     return { id, label: w.name, swatch: `linear-gradient(${w.sky[1]}, ${w.sky[2]} 55%, ${w.dunes[0]} 56%)` };

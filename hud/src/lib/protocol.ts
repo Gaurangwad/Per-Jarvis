@@ -3,7 +3,9 @@
 export type OrbState = "idle" | "listening" | "thinking" | "speaking";
 export type ThemeName =
   | "auto" // follows the season (hud/src/themes/seasons.ts)
+  | "desert" // the desert by time of day and real weather (hud/src/themes/live.ts)
   | "sandstorm" | "winter-dunes" | "new-year" | "kite-skies" | "holi" | "monsoon" | "diwali"
+  | "match-day" | "birthday" | "launch"
   | "arc-reactor" | "mark-42" | "stealth" | "daylight";
 
 export interface Source {
@@ -26,7 +28,8 @@ export interface WeatherData {
 export type Card = { kind: "weather"; data: WeatherData } | { kind: string; data: unknown };
 
 export interface Settings {
-  persona: { wit: boolean; sarcasm?: "off" | "sometimes" | "often" };
+  /** birthday: "MM-DD", for the birthday world. */
+  persona: { wit: boolean; sarcasm?: "off" | "sometimes" | "often"; birthday?: string };
   voice: { mode: "text" | "vocal"; accent: string; voice: string; speed: number };
   brain: { providers: string[]; [k: string]: unknown };
   location: { label: string; lat: number; lon: number; timezone: string };
@@ -62,6 +65,21 @@ export interface NotifyStatus {
 
 export type Usage = Record<string, number>;
 
+/** Real conditions at the user's location (core/jarvis/ops/sky.py). */
+export interface Sky {
+  conditions: "clear" | "cloudy" | "overcast" | "fog" | "rain" | "storm" | "snow";
+  cloud?: number | null;
+  sunrise?: string;
+  sunset?: string;
+}
+
+/** Something you asked Jarvis to remember (stored only on the laptop). */
+export interface Memory {
+  id: number;
+  ts: string;
+  text: string;
+}
+
 export type CoreEvent =
   | {
       type: "hello";
@@ -72,7 +90,11 @@ export type CoreEvent =
       voice?: { enabled: boolean; mic: boolean };
       google?: { client: boolean; signed_in: boolean };
       notify?: NotifyStatus;
+      memories?: Memory[];
+      sky?: Sky | null;
     }
+  | ({ type: "sky" } & Sky)
+  | { type: "memories"; items: Memory[] }
   | { type: "summon"; via: "hotkey" | "clap" | "api" }
   | { type: "state"; value: OrbState }
   | { type: "ask"; id: string; text: string; origin?: "jarvis" }
@@ -93,6 +115,7 @@ export type CoreEvent =
 
 export type HudMessage =
   | { type: "ask"; text: string }
+  | { type: "memory.forget"; id: number }
   | { type: "cancel" }
   | { type: "listen" }
   | { type: "voice.sample" }

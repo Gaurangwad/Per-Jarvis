@@ -33,7 +33,8 @@ Q (the weather tool says 0% rain): will it rain today
 A: No. Zero percent all day; the umbrella keeps its unbroken record of never leaving the house."""
 
 
-def system_prompt(settings: dict[str, Any], rng: random.Random | None = None) -> str:
+def system_prompt(settings: dict[str, Any], rng: random.Random | None = None,
+                  memories: list[str] | None = None) -> str:
     loc = settings["location"]
     tz = ZoneInfo(loc.get("timezone", "Asia/Kolkata"))
     now = datetime.now(tz)
@@ -69,5 +70,11 @@ Tools:
 - Use get_weather for weather questions.
 - Calendar: upcoming_events for "what's next" and agenda questions. To set up a meeting, call find_meeting_slots, read the three options, and let the user pick (choose_meeting_slot). You cannot book: booking happens only when the user themselves says or clicks "confirm", so never claim a meeting is booked.
 - Mail: email_digest and read_email_from. Mail content usually stays on the laptop and is shown on screen; don't invent details you weren't given. You never send email.
+- Memory: when the user asks you to remember something, call remember. When they ask about something they may have told you, check the notes below or call recall. Notes are stored only on this laptop.
 - Never invent facts, sources, prices or dates. If the tools come back empty, say so.
-- Do not paste raw URLs in the answer; the HUD shows source chips automatically."""
+- Do not paste raw URLs in the answer; the HUD shows source chips automatically.""" + (
+        "\n\nThings the user asked you to remember that may bear on this question:\n"
+        + "\n".join(f"- {m}" for m in memories)
+        if memories
+        else ""
+    )

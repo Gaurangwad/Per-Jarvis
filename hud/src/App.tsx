@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import { Cards, SourceChips } from "./components/Cards";
 import { ArrowUpIcon, GearIcon, MicIcon, StopIcon } from "./components/Icons";
 import { Orb } from "./components/Orb";
 import { rise } from "./components/wormRise";
-import { CREST, ForeDune, Scene } from "./components/Scene";
+import { CREST, ForeDune, Scene, type SceneApi } from "./components/Scene";
 import { resolveWorld } from "./themes/seasons";
+import { liveWorld } from "./themes/live";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { DailySettings } from "./components/DailySettings";
+import { MemoryList } from "./components/MemoryList";
 import { Toasts, useToasts } from "./components/Toasts";
-import type { Card, CoreEvent, DeepPartial, NotifyStatus, OrbState, Settings, Source, Usage } from "./lib/protocol";
+import type { Card, CoreEvent, DeepPartial, Memory, NotifyStatus, OrbState, Settings, Sky, Source, Usage } from "./lib/protocol";
 import { useCore } from "./lib/socket";
 import { hideWindow, inTauri, onShellHide, showWindow } from "./lib/tauri";
 
@@ -64,6 +66,10 @@ export default function App() {
   const [providers, setProviders] = useState<string[]>([]);
   const [mic, setMic] = useState(false);
   const [google, setGoogle] = useState({ client: false, signed_in: false });
+  const [memories, setMemories] = useState<Memory[]>([]);
+  const [sky, setSky] = useState<Sky | null>(null);
+  const sceneApi = useRef<SceneApi | null>(null);
+  if (import.meta.env.DEV) (window as unknown as { __scene?: typeof sceneApi }).__scene = sceneApi;
   const [notify, setNotify] = useState<NotifyStatus>({ telegram: false, ntfy: false });
   const levelRef = useRef<number | undefined>(undefined);
   const [showSettings, setShowSettings] = useState(false);
@@ -135,6 +141,16 @@ export default function App() {
           setMic(Boolean(e.voice?.mic));
           setGoogle(e.google ?? { client: false, signed_in: false });
           setNotify(e.notify ?? { telegram: false, ntfy: false });
+          setMemories(e.memories ?? []);
+          setSky(e.sky ?? null);
+          break;
+        case "sky": {
+          const { type: _t, ...rest } = e;
+          setSky(rest);
+          break;
+        }
+        case "memories":
+          setMemories(e.items);
           break;
         case "level":
           levelRef.current = e.value;
@@ -238,20 +254,33 @@ export default function App() {
   }, [hideOnBlur, visible, dismiss]);
   const busy = orb === "thinking" || orb === "speaking" || orb === "listening";
 
-  // The world follows the season when the theme is "auto": re-check every hour so
-  // it turns over at midnight without a restart.
+  // The world follows the season when the theme is "auto", and the live desert
+  // follows the sun: re-check every five minutes.
   // Dev only: ?date=2026-12-24 previews that day's world.
   const devDate = import.meta.env.DEV ? new URLSearchParams(location.search).get("date") : null;
-  const [now, setNow] = useState(() => (devDate ? new Date(`${devDate}T12:00`) : new Date()));
+  const [now, setNow] = useState(() => (devDate ? new Date(devDate.includes("T") ? devDate : `${devDate}T12:00`) : new Date()));
   useEffect(() => {
     if (devDate) return;
-    const t = window.setInterval(() => setNow(new Date()), 60 * 60 * 1000);
+    const t = window.setInterval(() => setNow(new Date()), 5 * 60 * 1000);
     return () => window.clearInterval(t);
   }, [devDate]);
-  const world = resolveWorld(devDate ? "auto" : settings?.look.theme, now);
+  // Dev only: ?sky=rain|storm|overcast|fog previews real weather.
+  const devSky = import.meta.env.DEV ? new URLSearchParams(location.search).get("sky") : null;
+  // Dev only: ?world=birthday pins a world.
+  const devWorld = import.meta.env.DEV ? new URLSearchParams(location.search).get("world") : null;
+  // Dev only: ?busy pins the thinking state for the scene (wormsign).
+  const devBusy = import.meta.env.DEV && new URLSearchParams(location.search).has("busy");
+  const liveSky = devSky ? ({ conditions: devSky } as Sky) : sky;
+  const lat = settings?.location.lat ?? 12.97;
+  const lon = settings?.location.lon ?? 77.59;
+  const world = useMemo(
+    () => liveWorld(resolveWorld(devWorld ?? (devDate ? "auto" : settings?.look.theme), now, settings?.persona.birthday), now, { lat, lon }, liveSky),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [settings?.look.theme, settings?.persona.birthday, now, lat, lon, liveSky?.conditions, liveSky?.cloud, devDate],
+  );
 
   // Theme tokens live on <html>; a short blur hides the crossfade overlap.
-  const theme = world.id;
+  const theme = world.palette ?? world.id;
   const density = settings?.look.density ?? "comfortable";
   const firstTheme = useRef(true);
   useLayoutEffect(() => {
@@ -306,11 +335,20 @@ export default function App() {
   const placeholder =
     orb === "listening" ? "Listening…" : orb === "speaking" ? "Speaking… (Esc to stop)" : orb === "thinking" ? "Thinking… (Esc to stop)" : "Ask Jarvis";
   const isVisible = visible !== "false";
+
+  // A click on open sky or sand (not on words or controls) wakes the world up:
+  // walkers cross the dune, or a flier lifts off. Selecting text never counts.
+  const pokeWorld = (e: React.MouseEvent) => {
+    const el = e.target as HTMLElement;
+    if (el.closest("button, a, input, textarea, kbd, .card, .bubble, .answer, .composer, .sheet, .toast, .from-jarvis, .empty-title, .empty-sub, .notice, .meta, .status-line, .error")) return;
+    if (window.getSelection()?.toString()) return;
+    sceneApi.current?.poke(e.clientX, e.clientY);
+  };
   const latest = exchanges[exchanges.length - 1];
 
   return (
-    <div className={`stage${theming ? " theming" : ""}`}>
-      <Scene world={world} />
+    <div className={`stage${theming ? " theming" : ""}`} onClick={pokeWorld}>
+      <Scene world={world} busy={orb === "thinking" || devBusy} api={sceneApi} />
       <div
         className="hud"
         data-visible={visible}
@@ -388,6 +426,7 @@ export default function App() {
                 runJob={(job) => send({ type: "ops.run", job })}
                 testPush={() => send({ type: "notify.test" })}
               />
+              <MemoryList items={memories} forget={(id) => send({ type: "memory.forget", id })} />
               </div>
             ) : (
               <div className="scroll view" key="chat" ref={scrollRef}>

@@ -1,0 +1,25 @@
+{
+  "about": "Jarvis's event calendar. The first entry that matches today wins, so short, specific events go first. Dates are MM-DD (every year) or YYYY-MM-DD (that year only); 'date' is a one-day shorthand. 'name' and 'tagline' override the world's own. New entries reach the laptop with the next self-update. Worlds: desert, sandstorm, winter-dunes, new-year, kite-skies, holi, monsoon, diwali, match-day, birthday, launch.",
+  "events": [
+    { "world": "new-year", "from": "12-31", "to": "01-01" },
+    { "world": "winter-dunes", "from": "12-20", "to": "12-30" },
+    { "world": "kite-skies", "from": "01-13", "to": "01-16" },
+
+    { "world": "holi", "from": "2027-03-21", "to": "2027-03-22" },
+    { "world": "holi", "from": "2028-03-10", "to": "2028-03-11" },
+    { "world": "diwali", "from": "2027-10-27", "to": "2027-11-01" },
+    { "world": "diwali", "from": "2028-10-15", "to": "2028-10-20" },
+
+    { "world": "match-day", "date": "2026-12-13", "name": "India v Sri Lanka", "tagline": "Match day: 1st ODI." },
+    { "world": "match-day", "date": "2026-12-16", "name": "India v Sri Lanka", "tagline": "Match day: 2nd ODI." },
+    { "world": "match-day", "date": "2026-12-19", "name": "India v Sri Lanka", "tagline": "Match day: 3rd ODI." },
+    { "world": "match-day", "date": "2027-01-03", "name": "India v Zimbabwe", "tagline": "Match day: 1st ODI." },
+    { "world": "match-day", "date": "2027-01-06", "name": "India v Zimbabwe", "tagline": "Match day: 2nd ODI." },
+    { "world": "match-day", "date": "2027-01-09", "name": "India v Zimbabwe", "tagline": "Match day: 3rd ODI." },
+    { "world": "match-day", "from": "2027-01-21", "to": "2027-01-25", "name": "Border-Gavaskar Trophy", "tagline": "1st Test, Nagpur." },
+    { "world": "match-day", "from": "2027-01-29", "to": "2027-02-02", "name": "Border-Gavaskar Trophy", "tagline": "2nd Test, Chennai." },
+    { "world": "match-day", "from": "2027-02-11", "to": "2027-02-15", "name": "Border-Gavaskar Trophy", "tagline": "3rd Test, Guwahati." },
+
+    { "world": "monsoon", "from": "06-15", "to": "09-15" }
+  ]
+}

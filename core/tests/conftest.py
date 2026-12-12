@@ -67,6 +67,24 @@ def no_real_pushes(monkeypatch):
     monkeypatch.setattr(notify, "get_secret", lambda name: None)
 
 
+@pytest.fixture(autouse=True)
+def no_real_google(monkeypatch):
+    """Tests must never reach the real Google account signed in on this laptop."""
+    import jarvis.ops.prep as prep
+
+    monkeypatch.setattr(prep.GoogleAuth, "signed_in", staticmethod(lambda: False))
+
+
+@pytest.fixture(autouse=True)
+def no_real_sky(monkeypatch):
+    """No weather calls from tests."""
+    import jarvis.ops.sky as sky
+
+    async def offline(*a, **k):
+        raise RuntimeError("offline in tests")
+    monkeypatch.setattr(sky, "fetch_sky", offline)
+
+
 @pytest.fixture
 def tmp_env(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))

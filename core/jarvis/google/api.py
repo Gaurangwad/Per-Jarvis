@@ -84,6 +84,14 @@ class GoogleAPI:
         meta["thread"] = bodies
         return meta
 
+    async def last_with(self, email: str) -> dict[str, Any] | None:
+        """Newest message from or to `email`: headers and Gmail's snippet only."""
+        data = await self._request("GET", f"{GMAIL}/messages", params={
+            "q": f"(from:{email} OR to:{email}) -in:chats", "maxResults": 1,
+        })
+        msgs = data.get("messages", [])
+        return await self.message_meta(msgs[0]["id"]) if msgs else None
+
     # ---- People (read-only) --------------------------------------------------
     async def find_email(self, name: str) -> list[dict[str, str]]:
         """Look a person up in contacts, then 'other contacts', then recent mail senders."""
@@ -125,6 +133,13 @@ class GoogleAPI:
                 None,
             ) or _find_link(e.get("location", "") + " " + e.get("description", ""))
             out.append({
+                "id": e.get("id"),
+                "attendees": [
+                    {"name": a.get("displayName") or a.get("email", "").split("@")[0], "email": a.get("email", "").lower(),
+                     "self": bool(a.get("self")), "response": a.get("responseStatus")}
+                    for a in e.get("attendees", [])
+                    if not a.get("resource") and a.get("email")
+                ],
                 "title": e.get("summary", "(no title)"),
                 "start": s.get("dateTime") or s.get("date"),
                 "end": en.get("dateTime") or en.get("date"),

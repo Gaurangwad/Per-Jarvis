@@ -8,12 +8,13 @@ const CHANNELS: { id: NotifyChannel; label: string; title: string }[] = [
   { id: "off", label: "Off", title: "No phone pushes" },
 ];
 
-const CATEGORIES: { id: "brief" | "summary" | "booked" | "digest" | "account"; label: string }[] = [
+const CATEGORIES: { id: "brief" | "summary" | "booked" | "digest" | "account" | "prep"; label: string }[] = [
   { id: "brief", label: "Morning brief" },
   { id: "summary", label: "Day summary" },
   { id: "booked", label: "Meeting booked" },
   { id: "digest", label: "Mail digest" },
   { id: "account", label: "Sign-in expired" },
+  { id: "prep", label: "Meeting in 10 min" },
 ];
 
 interface Props {
@@ -33,10 +34,13 @@ export function DailySettings({ settings, status, update, runJob, testPush }: Pr
     brief_enabled?: boolean;
     brief_spoken?: boolean;
     summary_enabled?: boolean;
+    meeting_prep?: boolean;
+    meeting_prep_spoken?: boolean;
   };
   const anyChannel = status.telegram || status.ntfy;
   const briefOn = b.brief_enabled !== false;
   const summaryOn = b.summary_enabled !== false;
+  const prepOn = b.meeting_prep !== false;
 
   return (
     <div className="settings daily-settings">
@@ -119,6 +123,20 @@ export function DailySettings({ settings, status, update, runJob, testPush }: Pr
         />
         <button className="btn" onClick={() => runJob("summary")}>
           Write now
+        </button>
+      </div>
+      <div className="row">
+        <button className="btn" aria-pressed={prepOn} onClick={() => update({ behaviour: { meeting_prep: !prepOn } })}
+          title="Ten minutes before a meeting: attendees and your last email with each">
+          Meeting prep
+        </button>
+        <button
+          className="btn"
+          aria-pressed={b.meeting_prep_spoken !== false}
+          disabled={!prepOn}
+          onClick={() => update({ behaviour: { meeting_prep_spoken: b.meeting_prep_spoken === false } })}
+        >
+          Spoken
         </button>
       </div>
       <span className="sub">

@@ -125,6 +125,55 @@ function MeetingsCard({ events }: { events: CalEvent[] }) {
   );
 }
 
+interface PrepPerson {
+  name: string;
+  email: string;
+  last: { subject: string; date: string; snippet: string; from_me: boolean } | null;
+}
+interface Prep {
+  title: string;
+  start: string;
+  link?: string | null;
+  location?: string | null;
+  people: PrepPerson[];
+  more: number;
+}
+
+/** Ten minutes before a meeting: who's coming, and where you left off with each of them. */
+function PrepCard({ d }: { d: Prep }) {
+  const mins = Math.max(0, Math.round((new Date(d.start).getTime() - Date.now()) / 60000));
+  return (
+    <div className="card prep">
+      <CardHead icon={<CalendarIcon />} label="Meeting prep" note={`${timeFmt.format(new Date(d.start))} · in ${mins} min`} />
+      <div className="prep-title">{d.title}</div>
+      {d.people.map((p) => (
+        <div key={p.email} className="prep-person">
+          <div className="prep-name">
+            {p.name} <span className="prep-email mono">{p.email}</span>
+          </div>
+          {p.last ? (
+            <div className="prep-last">
+              <span className="prep-dir">{p.last.from_me ? "You wrote" : "They wrote"}</span> “{p.last.subject}”
+              <div className="prep-snippet">{p.last.snippet}</div>
+            </div>
+          ) : (
+            <div className="prep-last dim">No recent email together.</div>
+          )}
+        </div>
+      ))}
+      {d.more > 0 && <div className="empty-note">and {d.more} more</div>}
+      {d.link && (
+        <div className="row">
+          <button className="chip join" onClick={() => openExternal(d.link!)}>
+            <VideoIcon />
+            Join
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 const GROUPS: [keyof Digest["groups"], string][] = [
   ["needs_reply", "Needs a reply"],
   ["fyi", "FYI"],
@@ -331,6 +380,7 @@ export function Cards({ cards, act }: { cards: Card[]; act: Act }) {
           case "google_auth": return <GoogleAuthCard key={i} data={d} act={act} />;
           case "brief": return <BriefCard key={i} data={d} act={act} />;
           case "summary": return <SummaryCard key={i} data={d} />;
+          case "prep": return <PrepCard key={i} d={d as unknown as Prep} />;
           default: return null;
         }
       })}

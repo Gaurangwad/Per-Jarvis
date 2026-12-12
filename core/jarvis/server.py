@@ -52,9 +52,11 @@ from .google.auth import GoogleAuth, NeedsGoogleAuth
 from .hotkey import GlobalHotkey
 from .mail.intents import match_booking, match_mail
 from .ops.daily import DailyRunner
+from .ops.sky import SkyWatcher
 from .ops.intents import match_ops
 from .ops.notify import Notifier, configured
 from .store import Store
+from .memory import memory_tools
 from .tools import default_tools
 from .tools.google_tools import google_tools, run_digest, run_read_from
 
@@ -107,7 +109,8 @@ class Core:
         self.scheduler = Scheduler(self.google, self.settings.get, self.store)
         self.notifier = Notifier(self.settings.get)
         self.daily = DailyRunner(self)
-        tools = default_tools(self.settings.get) + google_tools(self)
+        self.sky = SkyWatcher(self)
+        tools = default_tools(self.settings.get) + google_tools(self) + memory_tools(self)
         self.brain = Brain(self.settings.get, self.store, tools, providers_factory=providers_factory)
         self.current: asyncio.Task | None = None
         self.hotkey: GlobalHotkey | None = None
@@ -125,6 +128,8 @@ class Core:
             "voice": {"enabled": self.voice is not None, "mic": bool(self.voice and self.voice.mic_ok)},
             "google": {"client": GoogleAuth.has_client(), "signed_in": GoogleAuth.signed_in()},
             "notify": {**configured(), "last_error": self.notifier.last_error},
+            "memories": self.store.memories(),
+            "sky": self.sky.latest,
         }
 
     async def summon(self, via: str) -> None:
@@ -181,6 +186,9 @@ class Core:
                 asyncio.create_task(self._run_job(job))
         elif kind == "notify.test":
             asyncio.create_task(self._test_push())
+        elif kind == "memory.forget":
+            if self.store.delete_memory(int(msg.get("id", 0))):
+                await self.hub.broadcast({"type": "memories", "items": self.store.memories()})
         elif kind == "history.clear":
             self.store.clear_history()
             await self.hub.broadcast({"type": "toast", "message": "Conversation cleared", "level": "info"})
@@ -354,6 +362,7 @@ def create_app(core: Core | None = None, enable_hotkey: bool = True, enable_voic
             core.voice.start()
         if enable_daily:
             core.daily.start()
+            core.sky.start()
         if core.shell:
             async def open_window() -> None:
                 await asyncio.sleep(0.5)  # let uvicorn start listening first
@@ -364,6 +373,7 @@ def create_app(core: Core | None = None, enable_hotkey: bool = True, enable_voic
             core.updates.start()
         yield
         core.daily.stop()
+        core.sky.stop()
         if core.updates:
             core.updates.stop()
         if core.hotkey:

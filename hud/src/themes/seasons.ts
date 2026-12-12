@@ -7,17 +7,22 @@
  * theme set to "auto" (the default) the season is picked from today's date; any
  * world can also be chosen by hand in settings.
  *
- * New seasons ship with app updates: add a World and a Season row here.
- * Lunar festivals move every year, so their dates are listed per year; check them
- * against the official calendar before adding a new year.
+ * The dates live in themes/calendar.json, which ships with each self-update:
+ * add an event there (and a World here for a new look). Lunar festivals move
+ * every year, so their dates are listed per year; check them against the
+ * official calendar before adding a new year.
  */
 
 import type { ThemeName } from "../lib/protocol";
 
-export type Weather = "sand" | "snow" | "rain" | "lanterns" | "kites" | "colour" | "fireworks" | "none";
+export type Weather =
+  | "sand" | "snow" | "rain" | "lanterns" | "kites" | "colour" | "fireworks"
+  | "floodlights" | "confetti" | "launch" | "none";
 
 export interface World {
   id: ThemeName;
+  /** Which token set (data-theme) dresses the UI; defaults to the id. */
+  palette?: string;
   name: string;
   /** A quiet second line under the greeting. */
   tagline: string;
@@ -38,9 +43,28 @@ export interface World {
   lights?: string;
   /** Snow on the maw's lip. */
   frost?: boolean;
+  /** Moon phase (0 new, 0.5 full) when the light is the moon; set by the live sky. */
+  moon?: number;
+  /** Real weather laid over the world (themes/live.ts). */
+  overlay?: { rain: boolean; storm: boolean; cloud: number; fog: boolean };
 }
 
 export const WORLDS: Record<string, World> = {
+  // Placeholder look; themes/live.ts swaps in dawn, day, dusk or night.
+  desert: {
+    id: "desert",
+    palette: "sandstorm",
+    name: "Live desert",
+    tagline: "The desert is listening.",
+    sky: ["#120a07", "#4a2614", "#c27238"],
+    light: { x: 0.82, y: 0.17, r: 34, color: "#ffcf8a", halo: "rgba(255,150,70,0.38)" },
+    stars: 36,
+    dunes: ["#8c4b24", "#69361a", "#4a240f"],
+    front: ["#3d1d0c", "#170904"],
+    crest: "rgba(255,186,120,0.45)",
+    haze: "rgba(226,140,72,0.30)",
+    weather: "sand",
+  },
   sandstorm: {
     id: "sandstorm",
     name: "Desert dusk",
@@ -137,6 +161,46 @@ export const WORLDS: Record<string, World> = {
     weather: "lanterns",
     lights: "#ffb347",
   },
+  "match-day": {
+    id: "match-day",
+    name: "Match day",
+    tagline: "Match day.",
+    sky: ["#030814", "#0b1d3d", "#1d3e73"],
+    light: { x: 0.18, y: 0.16, r: 20, color: "#f2f4ff", halo: "rgba(170,190,255,0.2)" },
+    stars: 60,
+    dunes: ["#26406b", "#1a2f52", "#11203a"],
+    front: ["#0e1a2e", "#03060c"],
+    crest: "rgba(150,200,255,0.5)",
+    haze: "rgba(110,160,255,0.3)",
+    weather: "floodlights",
+    lights: "#9fd0ff",
+  },
+  birthday: {
+    id: "birthday",
+    name: "Your birthday",
+    tagline: "Happy birthday. The worm got you nothing; it's a worm.",
+    sky: ["#1a0f2e", "#5b2c6f", "#e0846e"],
+    light: { x: 0.82, y: 0.17, r: 32, color: "#ffd8a8", halo: "rgba(255,150,170,0.35)" },
+    stars: 40,
+    dunes: ["#b56a62", "#8c4a52", "#5e2f3d"],
+    front: ["#3f1c2a", "#160810"],
+    crest: "rgba(255,200,190,0.5)",
+    haze: "rgba(240,140,150,0.3)",
+    weather: "confetti",
+  },
+  launch: {
+    id: "launch",
+    name: "Launch day",
+    tagline: "Something is going up today.",
+    sky: ["#02040b", "#0d1430", "#3a2d4f"],
+    light: { x: 0.8, y: 0.16, r: 0, color: "#fff", halo: "rgba(255,190,120,0.15)" },
+    stars: 180,
+    dunes: ["#4a3d4a", "#352b38", "#221b26"],
+    front: ["#1a141d", "#060407"],
+    crest: "rgba(255,200,150,0.4)",
+    haze: "rgba(255,170,110,0.2)",
+    weather: "launch",
+  },
   "arc-reactor": {
     id: "arc-reactor",
     name: "Night dunes",
@@ -193,43 +257,51 @@ export const WORLDS: Record<string, World> = {
 
 /** The worlds offered in settings, in order. "auto" resolves to one of these. */
 export const WORLD_ORDER: ThemeName[] = [
-  "sandstorm", "winter-dunes", "new-year", "kite-skies", "holi", "monsoon", "diwali",
+  "desert", "sandstorm", "winter-dunes", "new-year", "kite-skies", "holi", "monsoon", "diwali",
+  "match-day", "birthday", "launch",
   "arc-reactor", "mark-42", "stealth", "daylight",
 ];
 
-interface Season {
-  theme: ThemeName;
-  /** Inclusive month-day ranges ("MM-DD"), every year unless `year` is set. */
-  from: string;
-  to: string;
-  year?: number;
+import CALENDAR from "./calendar.json";
+
+interface CalendarEvent {
+  world: string;
+  from?: string;
+  to?: string;
+  date?: string;
+  name?: string;
+  tagline?: string;
 }
 
-// First match wins, so the short, specific seasons come first.
-const SEASONS: Season[] = [
-  { theme: "new-year", from: "12-31", to: "12-31" },
-  { theme: "new-year", from: "01-01", to: "01-01" },
-  { theme: "winter-dunes", from: "12-20", to: "12-30" },
-  { theme: "kite-skies", from: "01-13", to: "01-16" },
-  // Holi (Rangwali Holi and the eve before), by year.
-  { theme: "holi", from: "03-21", to: "03-22", year: 2027 },
-  { theme: "holi", from: "03-10", to: "03-11", year: 2028 },
-  // Diwali (Dhanteras to Bhai Dooj, roughly), by year.
-  { theme: "diwali", from: "10-27", to: "11-01", year: 2027 },
-  { theme: "diwali", from: "10-15", to: "10-20", year: 2028 },
-  { theme: "monsoon", from: "06-15", to: "09-15" },
-];
-
-export const DEFAULT_WORLD: ThemeName = "sandstorm";
-
-export function seasonFor(date: Date): ThemeName {
+function inRange(e: CalendarEvent, date: Date): boolean {
+  const y = date.getFullYear();
   const md = `${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-  const hit = SEASONS.find((s) => (!s.year || s.year === date.getFullYear()) && md >= s.from && md <= s.to);
-  return hit ? hit.theme : DEFAULT_WORLD;
+  const ymd = `${y}-${md}`;
+  const from = e.date ?? e.from;
+  const to = e.date ?? e.to ?? from;
+  if (!from || !to) return false;
+  if (from.length === 10) return ymd >= from && ymd <= to; // one year only
+  return from <= to ? md >= from && md <= to : md >= from || md <= to; // wraps the new year
+}
+
+export const DEFAULT_WORLD: ThemeName = "desert";
+
+/** Today's event, if any: your birthday first, then the calendar file. */
+export function eventFor(date: Date, birthday?: string): CalendarEvent | null {
+  if (birthday && /^\d{2}-\d{2}$/.test(birthday) && inRange({ world: "birthday", date: birthday }, date)) {
+    return { world: "birthday" };
+  }
+  return (CALENDAR.events as CalendarEvent[]).find((e) => WORLDS[e.world] && inRange(e, date)) ?? null;
+}
+
+export function seasonFor(date: Date, birthday?: string): ThemeName {
+  return (eventFor(date, birthday)?.world as ThemeName) ?? DEFAULT_WORLD;
 }
 
 /** The theme setting ("auto" or a world id) resolved to a world. */
-export function resolveWorld(theme: string | undefined, now = new Date()): World {
-  const id = !theme || theme === "auto" ? seasonFor(now) : theme;
-  return WORLDS[id] ?? WORLDS[DEFAULT_WORLD];
+export function resolveWorld(theme: string | undefined, now = new Date(), birthday?: string): World {
+  if (theme && theme !== "auto") return WORLDS[theme] ?? WORLDS[DEFAULT_WORLD];
+  const e = eventFor(now, birthday);
+  const w = WORLDS[e?.world ?? DEFAULT_WORLD] ?? WORLDS[DEFAULT_WORLD];
+  return e && (e.name || e.tagline) ? { ...w, name: e.name ?? w.name, tagline: e.tagline ?? w.tagline } : w;
 }

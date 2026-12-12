@@ -1,5 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import type { World } from "../themes/seasons";
+import {
+  drawClouds, drawFlier, drawStorm, drawWalkers, drawWormsign, makeClouds, shadeMoon, spawnFlier, spawnWalkers,
+  type Cloud, type Flier, type Storm, type Walker, type Wormsign,
+} from "./sceneFx";
+
+/** What the rest of the HUD can ask of the scene. */
+export interface SceneApi {
+  /** A click on the world at (x, y): walkers on the sand, a flier in the sky. */
+  poke(x: number, y: number): void;
+}
 
 /**
  * The world behind Jarvis: sky, sun or moon, three dune ridges and the season's
@@ -46,8 +56,10 @@ const FIREWORK = ["#ffd36b", "#ff8fa3", "#8fe3ff", "#c9a7ff", "#fff1c4"];
 const KITES = ["#ff5a3c", "#ffc21f", "#2fb67c", "#1f8fff", "#e8368f"];
 const GULAL = ["#ff4fa3", "#ffd23f", "#3ddc84", "#3fa9ff", "#b05cff", "#ff7a3d"];
 
-export function Scene({ world }: { world: World }) {
+export function Scene({ world, busy, api }: { world: World; busy: boolean; api?: MutableRefObject<SceneApi | null> }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
 
   useEffect(() => {
     const canvas = ref.current!;
@@ -59,6 +71,15 @@ export function Scene({ world }: { world: World }) {
     let stars: { x: number; y: number; s: number; p: number }[] = [];
     let lights: { x: number; y: number; p: number }[] = [];
     let raf = 0, last = 0, nextBurst = 0;
+    let layers: { base: number; amp: number; seed: number }[] = [];
+    const ridgeOf = (i: number) => (x: number) => ridge(x, W, layers[i].seed, layers[i].base, layers[i].amp);
+    let clouds: Cloud[] = [];
+    let rain: P[] = []; // real rain laid over a world whose own weather isn't rain
+    const storm: Storm = { next: 2, flash: 0, bolt: null };
+    const wormsign: Wormsign = { amount: 0, x: -60, dir: 1, trail: [] };
+    let walkers: Walker[] = [];
+    let fliers: Flier[] = [];
+    const overlay = world.overlay ?? { rain: false, storm: false, cloud: 0, fog: false };
     const R = rng(7);
 
     const paintStatic = () => {
@@ -93,6 +114,7 @@ export function Scene({ world }: { world: World }) {
         g.beginPath();
         g.arc(lx, ly, L.r, 0, Math.PI * 2);
         g.fill();
+        if (world.moon !== undefined) shadeMoon(g, lx, ly, L.r, world.moon, world.sky[0]);
       }
 
       // Horizon haze, then three ridges back to front, each a little lower and darker.
@@ -102,10 +124,13 @@ export function Scene({ world }: { world: World }) {
       g.fillStyle = haze;
       g.fillRect(0, horizon - 80, W, 110);
 
-      const layers = [
+      // The near ridge is anchored to the bottom so it always shows between the
+      // composer and the foreground dune (walkers and wormsign live on it).
+      const near = Math.max(horizon + 70, H - 150);
+      layers = [
         { base: horizon + 10, amp: 26, seed: 1.3 },
-        { base: horizon + 48, amp: 22, seed: 4.1 },
-        { base: horizon + 92, amp: 18, seed: 2.2 },
+        { base: (horizon + 10 + near) / 2, amp: 22, seed: 4.1 },
+        { base: near, amp: 18, seed: 2.2 },
       ];
       layers.forEach((l, i) => {
         g.beginPath();
@@ -126,6 +151,16 @@ export function Scene({ world }: { world: World }) {
         g.globalAlpha = 1;
       });
 
+      // Fog lies in the hollows between the ridges.
+      if (overlay.fog) {
+        const fog = g.createLinearGradient(0, horizon - 140, 0, H);
+        fog.addColorStop(0, clear(world.haze));
+        fog.addColorStop(0.35, world.haze.replace(/[\d.]+\)$/, "0.55)"));
+        fog.addColorStop(1, world.haze.replace(/[\d.]+\)$/, "0.35)"));
+        g.fillStyle = fog;
+        g.fillRect(0, horizon - 140, W, H);
+      }
+
       // Where the warm lights sit: along the far ridge, right of centre.
       lights = [];
       if (world.lights) {
@@ -139,12 +174,18 @@ export function Scene({ world }: { world: World }) {
     const seed = () => {
       parts = [];
       stars = Array.from({ length: world.stars }, () => ({ x: R() * W, y: R() * H * 0.55, s: R() < 0.1 ? 1.4 : 0.8, p: R() * 6 }));
-      const n = { sand: 70, snow: 120, rain: 150, lanterns: 16, kites: 5, colour: 14, fireworks: 0, none: 0 }[world.weather];
+      const n = { sand: 70, snow: 120, rain: 150, lanterns: 16, kites: 5, colour: 14, fireworks: 0, none: 0,
+        floodlights: 0, confetti: 90, launch: 0 }[world.weather];
       for (let i = 0; i < n; i++) parts.push(spawn(true));
+      clouds = makeClouds(W, H, overlay.cloud, overlay.rain, world.stars === 0, R);
+      rain = [];
+      if (overlay.rain && world.weather !== "rain" && world.weather !== "snow") {
+        for (let i = 0; i < 150; i++) rain.push(spawn(true, "rain"));
+      }
     };
 
-    const spawn = (anywhere: boolean): P => {
-      const w = world.weather;
+    const spawn = (anywhere: boolean, kind: World["weather"] = world.weather): P => {
+      const w = kind;
       const z = 0.35 + R() * 0.65; // depth: nearer is bigger and faster
       if (w === "snow")
         return { x: R() * W, y: anywhere ? R() * H : -10, vx: 0, vy: 14 + 30 * z, s: 0.7 + 2.1 * z * z, a: 0.45 + 0.5 * z, t: R() * 6, c: "#fff", life: 0 };
@@ -159,6 +200,8 @@ export function Scene({ world }: { world: World }) {
         const cloud = R() < 0.55;
         return { x: R() * W, y: H * (0.35 + R() * 0.45), vx: (R() - 0.5) * 8, vy: -(2 + R() * 5), s: cloud ? 50 + R() * 90 : 0.8 + R() * 1.6, a: cloud ? 0.1 : 0.7, t: cloud ? 1 : 0, c: GULAL[Math.floor(R() * GULAL.length)], life: 0 };
       }
+      if (w === "confetti")
+        return { x: R() * W, y: anywhere ? R() * H : -10, vx: (R() - 0.5) * 20, vy: 28 + 40 * z, s: 3 + 4 * z, a: 0.9, t: R() * 6, c: GULAL[Math.floor(R() * GULAL.length)], life: 0 };
       // sand: fine grains drifting across the dunes on the wind
       return { x: anywhere ? R() * W : -10, y: H * (0.6 + R() * 0.4), vx: 18 + 40 * z, vy: 0, s: 0.5 + 1.1 * z, a: 0.25 + 0.4 * z, t: R() * 6, c: "#f0c890", life: 0 };
     };
@@ -190,6 +233,7 @@ export function Scene({ world }: { world: World }) {
         ctx.fillStyle = "#fff";
         ctx.fillRect(s.x, s.y, s.s, s.s);
       }
+      drawClouds(ctx, clouds, W, dt);
       for (const l of lights) {
         const a = 0.55 + 0.45 * Math.sin(t * 2.2 + l.p) * Math.sin(t * 0.7 + l.p * 2);
         const g = ctx.createRadialGradient(l.x, l.y, 0, l.x, l.y, 7);
@@ -206,6 +250,37 @@ export function Scene({ world }: { world: World }) {
         nextBurst = t + 1.1 + R() * 2;
       }
       const gust = 0.7 + 0.5 * Math.sin(t * 0.35) + 0.25 * Math.sin(t * 1.7);
+
+      if (w === "floodlights" && layers.length) {
+        // Four stadium towers on the far ridge, beams sweeping slowly across the sky.
+        ctx.globalCompositeOperation = "lighter";
+        [0.1, 0.3, 0.7, 0.9].forEach((fx, i) => {
+          const x = W * fx;
+          const y = ridgeOf(0)(x) - 16;
+          const ang = -Math.PI / 2 + (fx < 0.5 ? 0.35 : -0.35) + Math.sin(t * 0.25 + i * 1.7) * 0.28;
+          const len = H * 0.8;
+          const spread = 0.09;
+          const g = ctx.createLinearGradient(x, y, x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+          g.addColorStop(0, "rgba(190,220,255,0.22)");
+          g.addColorStop(1, "rgba(190,220,255,0)");
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + Math.cos(ang - spread) * len, y + Math.sin(ang - spread) * len);
+          ctx.lineTo(x + Math.cos(ang + spread) * len, y + Math.sin(ang + spread) * len);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = "rgba(235,245,255,0.9)";
+          ctx.fillRect(x - 3, y - 1, 6, 2);
+        });
+        ctx.globalCompositeOperation = "source-over";
+      }
+      if (w === "launch" && layers.length && !reduced && t > nextBurst) {
+        // A rocket leaves the far ridge every so often.
+        const x = W * (0.2 + R() * 0.6);
+        parts.push({ x, y: ridgeOf(0)(x) - 2, vx: (R() - 0.5) * 12, vy: -20, s: 0, a: 1, t: 0, c: "#ffcf8a", life: 6 });
+        nextBurst = t + 7 + R() * 5;
+      }
 
       for (let i = parts.length - 1; i >= 0; i--) {
         const p = parts[i];
@@ -292,6 +367,46 @@ export function Scene({ world }: { world: World }) {
             ctx.fillStyle = p.c;
             ctx.fillRect(p.x, p.y, p.s, p.s);
           }
+        } else if (w === "confetti") {
+          p.x += (p.vx + Math.sin(t * 1.3 + p.t) * 14) * dt;
+          p.y += p.vy * dt;
+          if (p.y > H + 10) parts[i] = spawn(false);
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(t * 2 + p.t);
+          ctx.scale(Math.cos(t * 4 + p.t), 1); // the flutter of a flipping paper
+          ctx.globalAlpha = p.a;
+          ctx.fillStyle = p.c;
+          ctx.fillRect(-p.s / 2, -p.s * 0.3, p.s, p.s * 0.6);
+          ctx.restore();
+        } else if (w === "launch") {
+          p.life -= dt;
+          p.t += dt;
+          if (p.life <= 0 || p.y < -60) {
+            parts.splice(i, 1);
+            continue;
+          }
+          const px = p.x, py = p.y;
+          p.vy -= 26 * dt; // accelerating away
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          // Exhaust trail: a fading line from the pad to the rocket.
+          const g = ctx.createLinearGradient(p.x, p.y, p.x, Math.min(H, p.y + 160));
+          g.addColorStop(0, "rgba(255,210,150,0.7)");
+          g.addColorStop(1, "rgba(255,210,150,0)");
+          ctx.strokeStyle = g;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(px - p.vx * 0.2, Math.min(H, p.y + 160));
+          ctx.stroke();
+          const glow = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, 10);
+          glow.addColorStop(0, "rgba(255,240,210,1)");
+          glow.addColorStop(1, "rgba(255,200,120,0)");
+          ctx.globalAlpha = Math.min(1, p.life);
+          ctx.fillStyle = glow;
+          ctx.fillRect(p.x - 10, p.y - 10, 20, 20);
+          void py;
         } else if (w === "fireworks") {
           p.life -= dt;
           if (p.life <= 0) {
@@ -314,8 +429,46 @@ export function Scene({ world }: { world: World }) {
           ctx.fillRect(p.x, p.y, p.s * 2.4, p.s * 0.7);
         }
       }
+      for (let i = 0; i < rain.length; i++) {
+        const p = rain[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        if (p.y > H) rain[i] = spawn(false, "rain");
+        ctx.globalAlpha = p.a;
+        ctx.strokeStyle = p.c;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x + p.vx * 0.02, p.y - p.s);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+
+      if (layers.length) {
+        drawWormsign(ctx, wormsign, busyRef.current, ridgeOf(2), W, dt, world.dunes[2], world.crest, world.light.x * W);
+      }
+      if (walkers.length && !drawWalkers(ctx, walkers, dt, world.light.x * W, R)) walkers = [];
+      fliers = fliers.filter((f) => drawFlier(ctx, f, dt, t));
+      if (overlay.storm) drawStorm(ctx, storm, t, dt, W, H, R);
       ctx.globalAlpha = 1;
     };
+
+    if (api) {
+      api.current = {
+        poke(x, y) {
+          if (reduced || !layers.length) return;
+          const ridges = layers.map((_, i) => ridgeOf(i)(x));
+          if (y < ridges[0] - 3) {
+            if (fliers.length < 3) fliers.push(spawnFlier(x, y, W, H));
+            return;
+          }
+          // Walk on a ridge you can see: the far one above the composer, the near one below it.
+          const i = y < H - 250 ? 0 : 2;
+          if (walkers.length >= 6) walkers = walkers.slice(2);
+          walkers.push(...spawnWalkers(ridgeOf(i), x, [0.6, 0.85, 1.25][i], W, R));
+        },
+      };
+    }
 
     const resize = () => {
       dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -340,11 +493,12 @@ export function Scene({ world }: { world: World }) {
     document.addEventListener("visibilitychange", start);
     start();
     return () => {
+      if (api) api.current = null;
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", resize);
       document.removeEventListener("visibilitychange", start);
     };
-  }, [world]);
+  }, [world, api]);
 
   return <canvas className="scene" ref={ref} aria-hidden />;
 }

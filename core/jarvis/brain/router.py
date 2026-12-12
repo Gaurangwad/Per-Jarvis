@@ -1,4 +1,4 @@
-"""The brain router: Gemini free -> Groq free -> local Ollama.
+"""The brain router: Gemini free -> Groq free (main, then a backup model) -> local Ollama.
 
 All three speak the OpenAI chat-completions protocol (Gemini through its
 OpenAI-compatible endpoint), so one streaming + tool-calling loop serves them
@@ -112,6 +112,11 @@ def build_providers(settings: dict[str, Any]) -> list[Provider]:
             base_url=BASE_URLS[name], api_key=key, timeout=TIMEOUT, max_retries=0
         )
         out.append(Provider(name=name, model=brain[f"{name}_model"], client=client))
+        # Groq's free limits are per model: a smaller sibling takes over when the
+        # main model is rate-limited, before falling through to Ollama.
+        backup = brain.get("groq_backup_model")
+        if name == "groq" and backup and backup != brain["groq_model"]:
+            out.append(Provider(name="groq-backup", model=backup, client=client))
     return out
 
 
@@ -128,6 +133,12 @@ class Brain:
         self.tools = {t.name: t for t in tools}
         self.providers_factory = providers_factory
         self.cache = AnswerCache()
+
+    def _memories_for(self, question: str) -> list[str]:
+        from ..memory import relevant
+
+        items = getattr(self.store, "memories", None)
+        return relevant(items(), question) if items else []
 
     async def ask(self, question: str, emit: Emit, ask_id: str | None = None) -> str:
         ask_id = ask_id or uuid.uuid4().hex[:8]
@@ -147,7 +158,7 @@ class Brain:
             return text
 
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": system_prompt(settings)},
+            {"role": "system", "content": system_prompt(settings, memories=self._memories_for(question))},
             *history,
             {"role": "user", "content": question},
         ]
