@@ -106,7 +106,7 @@ class DailyRunner:
             brief = await run_brief(core, push=push)
             await core.announce("Morning brief", brief.spoken, brief.card)
             settings = core.settings.get()
-            if (core.voice and settings["behaviour"].get("brief_spoken", True)
+            if (core.may_speak("brief") and settings["behaviour"].get("brief_spoken", True)
                     and settings["voice"].get("mode") != "vocal"):  # vocal mode already speaks it
                 core.voice.say_now(brief.spoken)
         elif name == "summary":

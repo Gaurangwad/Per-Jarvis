@@ -56,8 +56,19 @@ const FIREWORK = ["#ffd36b", "#ff8fa3", "#8fe3ff", "#c9a7ff", "#fff1c4"];
 const KITES = ["#ff5a3c", "#ffc21f", "#2fb67c", "#1f8fff", "#e8368f"];
 const GULAL = ["#ff4fa3", "#ffd23f", "#3ddc84", "#3fa9ff", "#b05cff", "#ff7a3d"];
 
-export function Scene({ world, busy, api }: { world: World; busy: boolean; api?: MutableRefObject<SceneApi | null> }) {
+export function Scene({ world: given, busy, api, paused = false }: {
+  world: World;
+  busy: boolean;
+  api?: MutableRefObject<SceneApi | null>;
+  /** Docked: the scene isn't shown, so it doesn't run. */
+  paused?: boolean;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
+  // Redraw from scratch only when the look changes: a new name or tagline (the
+  // focus countdown, a match score) must not reset the sand mid-flight.
+  const lookKey = JSON.stringify({ ...given, name: "", tagline: "" });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const world = useMemo(() => given, [lookKey]);
   const busyRef = useRef(busy);
   busyRef.current = busy;
 
@@ -174,7 +185,7 @@ export function Scene({ world, busy, api }: { world: World; busy: boolean; api?:
     const seed = () => {
       parts = [];
       stars = Array.from({ length: world.stars }, () => ({ x: R() * W, y: R() * H * 0.55, s: R() < 0.1 ? 1.4 : 0.8, p: R() * 6 }));
-      const n = { sand: 70, snow: 120, rain: 150, lanterns: 16, kites: 5, colour: 14, fireworks: 0, none: 0,
+      const n = { sand: Math.round(70 + 150 * (world.storm ?? 0)), snow: 120, rain: 150, lanterns: 16, kites: 5, colour: 14, fireworks: 0, none: 0,
         floodlights: 0, confetti: 90, launch: 0 }[world.weather];
       for (let i = 0; i < n; i++) parts.push(spawn(true));
       clouds = makeClouds(W, H, overlay.cloud, overlay.rain, world.stars === 0, R);
@@ -202,8 +213,8 @@ export function Scene({ world, busy, api }: { world: World; busy: boolean; api?:
       }
       if (w === "confetti")
         return { x: R() * W, y: anywhere ? R() * H : -10, vx: (R() - 0.5) * 20, vy: 28 + 40 * z, s: 3 + 4 * z, a: 0.9, t: R() * 6, c: GULAL[Math.floor(R() * GULAL.length)], life: 0 };
-      // sand: fine grains drifting across the dunes on the wind
-      return { x: anywhere ? R() * W : -10, y: H * (0.6 + R() * 0.4), vx: 18 + 40 * z, vy: 0, s: 0.5 + 1.1 * z, a: 0.25 + 0.4 * z, t: R() * 6, c: "#f0c890", life: 0 };
+      // sand: fine grains drifting across the dunes on the wind (the whole sky in a storm)
+      return { x: anywhere ? R() * W : -10, y: H * (world.storm ? 0.05 + R() * 0.95 : 0.6 + R() * 0.4), vx: 18 + 40 * z, vy: 0, s: 0.5 + 1.1 * z, a: 0.25 + 0.4 * z, t: R() * 6, c: "#f0c890", life: 0 };
     };
 
     const burst = () => {
@@ -234,6 +245,19 @@ export function Scene({ world, busy, api }: { world: World; busy: boolean; api?:
         ctx.fillRect(s.x, s.y, s.s, s.s);
       }
       drawClouds(ctx, clouds, W, dt);
+      if (world.storm) {
+        // The dust veil: broad soft bands rolling slowly across the whole scene.
+        for (let k = 0; k < 3; k++) {
+          const span = W * 1.6;
+          const x = ((t * (9 + k * 4) + k * span * 0.37) % (span + W)) - span * 0.6;
+          const y = H * (0.25 + k * 0.22);
+          const g = ctx.createRadialGradient(x, y, 0, x, y, W * 0.7);
+          g.addColorStop(0, world.haze.replace(/[\d.]+\)$/, `${0.22 * world.storm})`));
+          g.addColorStop(1, clear(world.haze));
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, W, H);
+        }
+      }
       for (const l of lights) {
         const a = 0.55 + 0.45 * Math.sin(t * 2.2 + l.p) * Math.sin(t * 0.7 + l.p * 2);
         const g = ctx.createRadialGradient(l.x, l.y, 0, l.x, l.y, 7);
@@ -421,7 +445,7 @@ export function Scene({ world, busy, api }: { world: World; busy: boolean; api?:
           ctx.fillStyle = p.c;
           ctx.fillRect(p.x, p.y, p.s, p.s);
         } else if (w === "sand") {
-          p.x += p.vx * gust * dt;
+          p.x += p.vx * gust * dt * (world.storm ? 0.55 : 1); // a slow storm: it settles you, not startles you
           p.y += Math.sin(t * 1.5 + p.t) * 6 * dt;
           if (p.x > W + 10) parts[i] = spawn(false);
           ctx.globalAlpha = p.a * Math.min(1, gust);
@@ -485,7 +509,7 @@ export function Scene({ world, busy, api }: { world: World; busy: boolean; api?:
     window.addEventListener("resize", resize);
     const start = () => {
       cancelAnimationFrame(raf);
-      if (!reduced && !document.hidden) {
+      if (!reduced && !document.hidden && !paused) {
         last = performance.now();
         raf = requestAnimationFrame(frame);
       }
@@ -498,7 +522,7 @@ export function Scene({ world, busy, api }: { world: World; busy: boolean; api?:
       window.removeEventListener("resize", resize);
       document.removeEventListener("visibilitychange", start);
     };
-  }, [world, api]);
+  }, [world, api, paused]);
 
   return <canvas className="scene" ref={ref} aria-hidden />;
 }

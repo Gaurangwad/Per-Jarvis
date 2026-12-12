@@ -75,12 +75,32 @@ def test_websocket_rejects_foreign_origin(tmp_env):
                 ws.receive_json()
 
 
+class _FakeDock:
+    def __init__(self) -> None:
+        self.frames: list[tuple[int, int, int]] = []
+
+    def set_frame(self, w: int, h: int, rgba: bytes) -> None:
+        self.frames.append((w, h, len(rgba)))
+
+
 class _FakeShell:
     def __init__(self) -> None:
         self.hides: list[bool] = []
+        self.docks: list[str | None] = []
+        self.mode = "full"
+        self.dock = _FakeDock()
 
-    def hide(self, refocus: bool = True) -> None:
+    def hide(self, refocus: bool = True, dock: str | None = None) -> None:
         self.hides.append(refocus)
+        self.docks.append(dock)
+        self.mode = "dock" if dock else "hidden"
+
+    def show(self) -> bool:
+        self.mode = "full"
+        return True
+
+    def away(self) -> None:
+        self.mode = "hidden"
 
 
 @pytest.mark.parametrize("msg, expected", [
@@ -95,6 +115,34 @@ async def test_window_hide_refocus(tmp_path, msg, expected):
     core.shell = _FakeShell()
     await core.handle(msg)
     assert core.shell.hides == [expected]
+
+
+async def test_dismiss_docks_by_default_and_the_dock_comes_back(tmp_path):
+    from jarvis.config import Settings
+    from jarvis.store import Store
+
+    core = Core(Settings(tmp_path / "settings.json"), Store(tmp_path / "store"), providers_factory=lambda s: [])
+    core.shell = _FakeShell()
+    seen = []
+
+    async def listen(e):
+        seen.append(e)
+
+    core.hub.listeners.append(listen)
+    await core.handle({"type": "window.hide", "refocus": False})
+    assert core.shell.docks == ["right"] and seen[-1] == {"type": "window", "mode": "dock"}
+    import base64
+
+    await core.handle({"type": "dock.frame", "w": 2, "h": 1, "rgba": base64.b64encode(bytes(8)).decode()})
+    await core.handle({"type": "dock.frame", "w": 2, "h": 1, "rgba": "not base64!"})
+    assert core.shell.dock.frames == [(2, 1, 8)]
+    await core.handle({"type": "window.show"})
+    assert [e["type"] for e in seen[-2:]] == ["window", "summon"] and seen[-1]["via"] == "dock"
+    await core.handle({"type": "window.away"})
+    assert core.shell.mode == "hidden"
+    core.settings.update({"behaviour": {"dock": False}})
+    await core.handle({"type": "window.hide"})
+    assert core.shell.docks[-1] is None  # dock off: a plain hide
 
 
 def test_hide_on_blur_defaults_on(tmp_path):
@@ -136,3 +184,11 @@ def test_sarcasm_license(sarcasm, wit, roll, licensed):
 def test_sarcasm_commands():
     assert match_command("be sarcastic").patch == {"persona": {"wit": True, "sarcasm": "often"}}
     assert match_command("no sarcasm").patch == {"persona": {"sarcasm": "off"}}
+
+
+def test_dock_pixels_are_premultiplied_bgra():
+    from jarvis.dock import premultiplied_bgra
+
+    # One opaque red pixel, one half-transparent white pixel.
+    out = premultiplied_bgra(bytes([255, 0, 0, 255, 255, 255, 255, 128]), 2, 1)
+    assert list(out) == [0, 0, 255, 255, 128, 128, 128, 128]

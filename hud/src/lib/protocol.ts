@@ -42,8 +42,13 @@ export interface Settings {
     clap_enabled: boolean;
     clap_sensitivity: number;
     hide_on_blur?: boolean;
+    dock?: boolean;
+    dock_position?: "left" | "centre" | "right";
+    focus_minutes?: number;
+    focus_allow_prep?: boolean;
     [k: string]: unknown;
   };
+  cricket?: { enabled: boolean; team: string; star: string; spoken: boolean };
 }
 
 export type NotifyChannel = "auto" | "telegram" | "ntfy" | "both" | "off";
@@ -66,6 +71,33 @@ export interface NotifyStatus {
 export type Usage = Record<string, number>;
 
 /** Real conditions at the user's location (core/jarvis/ops/sky.py). */
+export type WindowMode = "full" | "dock" | "hidden";
+
+export type CricketEventKind = "wicket" | "star_in" | "star_50" | "star_100" | "result";
+export interface CricketTeam {
+  name: string;
+  abbr: string;
+  score: string;
+  batting?: boolean;
+}
+/** A live (or today's) match for the followed team, from ESPN's public scoreboard. */
+export interface CricketMatch {
+  id: string;
+  title: string; // "1st ODI"
+  state: "pre" | "in" | "post";
+  status: string; // "India need 45 from 30 balls", "India won by 5 wickets"
+  teams: CricketTeam[];
+  /** Batters at the crease. */
+  batters?: { name: string; runs: number; balls: number }[];
+  start?: string;
+}
+
+/** Focus mode: until is an ISO time, or null when focus is off. */
+export interface Focus {
+  until: string | null;
+  minutes?: number | null;
+}
+
 export interface Sky {
   conditions: "clear" | "cloudy" | "overcast" | "fog" | "rain" | "storm" | "snow";
   cloud?: number | null;
@@ -92,10 +124,17 @@ export type CoreEvent =
       notify?: NotifyStatus;
       memories?: Memory[];
       sky?: Sky | null;
+      focus?: Focus;
+      cricket?: CricketMatch | null;
+      window?: WindowMode;
     }
   | ({ type: "sky" } & Sky)
+  | ({ type: "focus" } & Focus)
+  | { type: "cricket"; match: CricketMatch | null }
+  | { type: "cricket.event"; kind: CricketEventKind; text: string; match: string }
+  | { type: "window"; mode: WindowMode }
   | { type: "memories"; items: Memory[] }
-  | { type: "summon"; via: "hotkey" | "clap" | "api" }
+  | { type: "summon"; via: "hotkey" | "clap" | "api" | "dock" }
   | { type: "state"; value: OrbState }
   | { type: "ask"; id: string; text: string; origin?: "jarvis" }
   | { type: "token"; id: string; text: string }
@@ -125,10 +164,18 @@ export type HudMessage =
   | { type: "google.auth" }
   /** refocus: false when the user already moved to another app (don't pull them back). */
   | { type: "window.hide"; refocus?: boolean }
+  /** The dock was clicked: grow back into the full window. */
+  | { type: "window.show" }
+  /** The dock's picture, drawn by the page (base64 RGBA, device pixels). */
+  | { type: "dock.frame"; w: number; h: number; rgba: string }
+  /** The dock's own close button: hide it until the next summon. */
+  | { type: "window.away" }
   | { type: "ops.run"; job: "brief" | "summary" }
   | { type: "notify.test" }
   | { type: "settings.update"; patch: DeepPartial<Settings> }
   | { type: "history.clear" }
   | { type: "ping" };
 
-export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
+export type DeepPartial<T> = {
+  [K in keyof T]?: NonNullable<T[K]> extends object ? DeepPartial<NonNullable<T[K]>> : T[K];
+};

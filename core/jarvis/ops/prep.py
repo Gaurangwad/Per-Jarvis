@@ -93,6 +93,8 @@ class MeetingPrep:
             except NeedsGoogleAuth:
                 return []
             self._fetched = now
+        if core.focus.active() and not behaviour.get("focus_allow_prep", True):
+            return []  # held back; the meeting still shows in the calendar card
         done = set(core.store.kv_get("prep:done", []))
         prepped = []
         for e in due(self._events, now, done):
@@ -104,7 +106,7 @@ class MeetingPrep:
             line = f"{e['title']} starts in {mins} minutes."
             await core.announce("Meeting prep", line, card)
             core.store.log_task("meeting_prep", {"title": e["title"], "start": e["start"]})
-            if core.voice and behaviour.get("meeting_prep_spoken", True) \
+            if core.may_speak("prep") and behaviour.get("meeting_prep_spoken", True) \
                     and core.settings.get()["voice"].get("mode") != "vocal":
                 core.voice.say_now(f"Heads up: {line} Your prep is on screen.")
             await core.notifier.push("prep", f"Meeting in {mins} min: {e['title']}")

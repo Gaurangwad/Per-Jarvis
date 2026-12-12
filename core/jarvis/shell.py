@@ -7,8 +7,14 @@ built HUD at http://127.0.0.1:8765/ and drives the window over Win32:
 
 - summon (hotkey, clap, API): show the window and bring it to the front,
   opening it first if it was never opened or was closed
-- dismiss (Esc, orb click, third clap): hide it; the page keeps running, so
-  the next summon is instant
+- dismiss (Esc, orb click, third clap, clicking away): shrink it to the dock,
+  a sand strip just above the taskbar that stays on top without taking focus
+  (or hide it outright when the dock is off); the page keeps running, so the
+  next summon is instant
+
+The dock is its own small native window (dock.py): Edge's window can't be
+shaped into a clean strip. While a fullscreen app or a presentation is up, the
+dock steps aside.
 
 The window gets its own Edge profile in Documents\\Jarvis\\shell, so it never
 touches your normal browsing profile, and flags that stop Edge from throttling
@@ -38,11 +44,21 @@ EDGE_PATHS = [
     Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Microsoft/Edge/Application/msedge.exe",
 ]
 
-SW_HIDE, SW_SHOWNORMAL, SW_SHOW, SW_RESTORE = 0, 1, 5, 9
-SWP_NOZORDER, SWP_SHOWWINDOW = 0x0004, 0x0040
+SW_HIDE, SW_SHOWNORMAL, SW_SHOWNOACTIVATE, SW_SHOW, SW_RESTORE = 0, 1, 4, 5, 9
+SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE = 1, 2, 0x10
+HWND_NOTOPMOST = -2
+# SHQueryUserNotificationState: not present (locked), busy (fullscreen), D3D fullscreen,
+# presentation mode, a fullscreen Store app. The dock hides for all of these.
+QUNS_AWAY = {1, 2, 3, 4, 7}
 GW_HWNDNEXT, GWL_EXSTYLE, WS_EX_TOOLWINDOW = 2, -20, 0x00000080
 VK_MENU, KEYEVENTF_KEYUP = 0x12, 0x0002
 SPI_GETWORKAREA = 0x0030
+
+
+class _Placement(ctypes.Structure):
+    _fields_ = [("length", wintypes.UINT), ("flags", wintypes.UINT), ("showCmd", wintypes.UINT),
+                ("ptMinPosition", wintypes.POINT), ("ptMaxPosition", wintypes.POINT),
+                ("rcNormalPosition", wintypes.RECT)]
 
 
 def find_edge() -> Path | None:
@@ -57,8 +73,14 @@ class Shell:
         self._proc: subprocess.Popen | None = None
         self._previous: int | None = None  # the window you were in before a summon
         self.ok = sys.platform == "win32" and find_edge() is not None
+        self.mode = "full"  # full | dock | hidden
+        self.ducked = False  # the dock stepped aside for a fullscreen app
+        self.dock = None  # NativeDock (dock.py), set up by the app in desktop mode
+        self.dock_position = "right"
         if self.ok:
             self.user32 = ctypes.WinDLL("user32", use_last_error=True)
+            self.user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+                                                 ctypes.c_int, ctypes.c_int, ctypes.c_uint]
 
     # ---- window lookup ----------------------------------------------------------------
     def _find(self) -> int | None:
@@ -82,8 +104,7 @@ class Shell:
         self.hwnd = found[0] if found else None
         return self.hwnd
 
-    def _geometry(self) -> tuple[int, int, int, int, float]:
-        """Physical (x, y, w, h) for the window: bottom-centre of the work area, plus the scale."""
+    def _work_area(self) -> tuple[wintypes.RECT, float]:
         u = self.user32
         old = u.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))  # per-monitor v2: real pixels
         try:
@@ -92,19 +113,37 @@ class Shell:
             scale = u.GetDpiForSystem() / 96
         finally:
             u.SetThreadDpiAwarenessContext(old)
+        return rect, scale
+
+    def _geometry(self) -> tuple[int, int, int, int, float]:
+        """Physical (x, y, w, h) for the window: bottom-centre of the work area, plus the scale."""
+        rect, scale = self._work_area()
         work_w, work_h = rect.right - rect.left, rect.bottom - rect.top
         w, h = min(round(WIDTH * scale), work_w), min(round(HEIGHT * scale), work_h)
         # Bottom edge on the bottom of the work area: the orb sits low, where it rises from.
         return rect.left + (work_w - w) // 2, rect.top + work_h - h, w, h, scale
 
-    def _place(self, hwnd: int) -> None:
+    def _set_placement(self, hwnd: int, rect: tuple[int, int, int, int], show: int) -> None:
+        """Size, position and show state in one call: works from minimised or maximised too."""
+        work, _ = self._work_area()
+        wp = _Placement()
+        wp.length = ctypes.sizeof(_Placement)
+        self.user32.GetWindowPlacement(hwnd, ctypes.byref(wp))
+        wp.flags = 0
+        wp.showCmd = show
+        # rcNormalPosition is in workspace coordinates: relative to the work area.
+        wp.rcNormalPosition = wintypes.RECT(rect[0] - work.left, rect[1] - work.top,
+                                            rect[2] - work.left, rect[3] - work.top)
+        self.user32.SetWindowPlacement(hwnd, ctypes.byref(wp))
+
+    def _place(self, hwnd: int, show: int = SW_SHOWNORMAL) -> None:
+        """Full size, bottom-centre, not on top, nothing clipped."""
         x, y, w, h, _ = self._geometry()
         u = self.user32
         old = u.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
         try:
-            if u.IsIconic(hwnd):
-                u.ShowWindow(hwnd, SW_RESTORE)
-            u.SetWindowPos(hwnd, 0, x, y, w, h, SWP_NOZORDER | SWP_SHOWWINDOW)
+            self._set_placement(hwnd, (x, y, x + w, y + h), show)
+            u.SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
         finally:
             u.SetThreadDpiAwarenessContext(old)
 
@@ -116,7 +155,8 @@ class Shell:
         profile = data_dir() / "shell"
         args = [
             str(edge),
-            f"--app={self.url}",
+            # ?shell marks the real desktop window: only it draws the dock's frames.
+            f"--app={self.url}{'&' if '?' in self.url else '?'}shell=1",
             f"--user-data-dir={profile}",
             f"--window-size={round(w / scale)},{round(h / scale)}",
             f"--window-position={round(x / scale)},{round(y / scale)}",
@@ -190,22 +230,37 @@ class Shell:
             self._remember_previous()
             if not hwnd:
                 self._open()
+                self.mode = "full"
                 return False
+            if self.dock:
+                self.dock.hide()
+            if self.mode != "full" or self.user32.IsIconic(hwnd):
+                self._place(hwnd)
+            self.mode, self.ducked = "full", False
             self._front(hwnd)
             return True
 
-    def hide(self, refocus: bool = True) -> None:
-        """Hide the HUD. `refocus=False` when you already clicked into another app:
-        handing focus back to the previous one would pull you out of it."""
+    def hide(self, refocus: bool = True, dock: str | None = None) -> None:
+        """Hide the HUD, or shrink it to the dock when `dock` names a position.
+        `refocus=False` when you already clicked into another app: handing focus
+        back to the previous one would pull you out of it."""
         if not self.ok:
             return
         with self._lock:
             hwnd = self._find()
             if hwnd:
-                log.info("hiding the HUD window")
                 u = self.user32
                 below = self._next_window(hwnd)
                 u.ShowWindow(hwnd, SW_HIDE)
+                if dock and self.dock:
+                    log.info("hiding the HUD window to the dock")
+                    self.dock_position, self.mode, self.ducked = dock, "dock", False
+                    self.dock.show(dock)
+                else:
+                    log.info("hiding the HUD window")
+                    if self.dock:
+                        self.dock.hide()
+                    self.mode = "hidden"
                 if not refocus:
                     return
                 # A hidden window would keep the keyboard: hand it back to where you were.
@@ -214,3 +269,32 @@ class Shell:
                     prev = below
                 if prev:
                     self._focus(prev)
+
+    # ---- the dock -----------------------------------------------------------------------
+    def away(self) -> None:
+        """The dock's cross: hide it until the next summon."""
+        if self.dock:
+            self.dock.hide()
+        self.mode = "hidden"
+
+    def _fullscreen_busy(self) -> bool:
+        state = ctypes.c_int(0)
+        try:
+            ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state))
+        except OSError:
+            return False
+        return state.value in QUNS_AWAY
+
+    def guard(self) -> None:
+        """Called every couple of seconds: the dock steps aside for fullscreen video,
+        games and presentations, and comes back after."""
+        if not self.ok or not self.dock or self.mode != "dock":
+            return
+        busy = self._fullscreen_busy()
+        if busy and not self.ducked:
+            log.info("a fullscreen app is up: the dock steps aside")
+            self.dock.hide()
+            self.ducked = True
+        elif not busy and self.ducked:
+            self.dock.show(self.dock_position)
+            self.ducked = False

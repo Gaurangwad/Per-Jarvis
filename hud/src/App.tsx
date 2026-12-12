@@ -5,13 +5,15 @@ import { ArrowUpIcon, GearIcon, MicIcon, StopIcon } from "./components/Icons";
 import { Orb } from "./components/Orb";
 import { rise } from "./components/wormRise";
 import { CREST, ForeDune, Scene, type SceneApi } from "./components/Scene";
-import { resolveWorld } from "./themes/seasons";
+import { WORLDS, focusWorld, resolveWorld } from "./themes/seasons";
+import { Scoreboard } from "./components/Scoreboard";
+import { DOCK_H, DOCK_PAD, DOCK_W, drawDock, framePixels } from "./components/dockFrame";
 import { liveWorld } from "./themes/live";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { DailySettings } from "./components/DailySettings";
 import { MemoryList } from "./components/MemoryList";
 import { Toasts, useToasts } from "./components/Toasts";
-import type { Card, CoreEvent, DeepPartial, Memory, NotifyStatus, OrbState, Settings, Sky, Source, Usage } from "./lib/protocol";
+import type { Card, CoreEvent, CricketMatch, DeepPartial, Focus, WindowMode, Memory, NotifyStatus, OrbState, Settings, Sky, Source, Usage } from "./lib/protocol";
 import { useCore } from "./lib/socket";
 import { hideWindow, inTauri, onShellHide, showWindow } from "./lib/tauri";
 
@@ -30,7 +32,7 @@ interface Exchange {
 }
 
 type Visibility = "false" | "pre" | "true";
-type Via = "clap" | "hotkey" | "api";
+type Via = "clap" | "hotkey" | "api" | "dock";
 
 const MAX_EXCHANGES = 12;
 const TOOL_LABELS: Record<string, string> = {
@@ -68,6 +70,16 @@ export default function App() {
   const [google, setGoogle] = useState({ client: false, signed_in: false });
   const [memories, setMemories] = useState<Memory[]>([]);
   const [sky, setSky] = useState<Sky | null>(null);
+  const [focus, setFocus] = useState<Focus>({ until: null });
+  const [cricket, setCricket] = useState<CricketMatch | null>(null);
+  const [windowMode, setWindowMode] = useState<WindowMode>("full");
+  const [surfacing, setSurfacing] = useState(0);
+  const surfacedAt = useRef(0);
+  const dockCanvas = useRef<HTMLCanvasElement | null>(null);
+  const [moment, setMoment] = useState<string | null>(null);
+  const [flare, setFlare] = useState(0);
+  const momentTimer = useRef(0);
+  const visibleRef = useRef<Visibility>("true");
   const sceneApi = useRef<SceneApi | null>(null);
   if (import.meta.env.DEV) (window as unknown as { __scene?: typeof sceneApi }).__scene = sceneApi;
   const [notify, setNotify] = useState<NotifyStatus>({ telegram: false, ntfy: false });
@@ -94,7 +106,10 @@ export default function App() {
   orbStyleRef.current = orbStyle;
 
   const summon = useCallback(async (how: Via) => {
+    // Growing out of the dock is the same rare moment as a clap: the worm surfaces.
+    if (how === "dock") how = "clap";
     setVia(how);
+    setWindowMode("full");
     stopRise.current?.();
     stopRise.current = null;
     if (how === "clap" && orbStyleRef.current === "maw" && wormRef.current && sandRef.current) {
@@ -111,6 +126,14 @@ export default function App() {
       setVisible("true");
     }
     inputRef.current?.focus();
+  }, []);
+
+  // A cricket moment: the worm surfaces from the dune (while you can see it).
+  const surface = useCallback(() => {
+    if (visibleRef.current === "false" || orbStyleRef.current !== "maw" || !wormRef.current || !sandRef.current) return;
+    stopRise.current?.();
+    stopRise.current = rise(wormRef.current, sandRef.current, MAW, SINK);
+    setEmerge((n) => n + 1);
   }, []);
 
   // Dev only: `__summon("clap")` in the browser console replays a clap summon without a mic.
@@ -143,6 +166,28 @@ export default function App() {
           setNotify(e.notify ?? { telegram: false, ntfy: false });
           setMemories(e.memories ?? []);
           setSky(e.sky ?? null);
+          setFocus(e.focus ?? { until: null });
+          setCricket(e.cricket ?? null);
+          setWindowMode(e.window ?? "full");
+          break;
+        case "window":
+          setWindowMode(e.mode);
+          break;
+        case "cricket":
+          setCricket(e.match);
+          break;
+        case "cricket.event":
+          // The moment takes the board's bottom line for a while; the worm surfaces.
+          setMoment(e.text);
+          setFlare((n) => n + 1);
+          window.clearTimeout(momentTimer.current);
+          momentTimer.current = window.setTimeout(() => setMoment(null), 12000);
+          surface();
+          surfacedAt.current = performance.now();
+          setSurfacing((n) => n + 1);
+          break;
+        case "focus":
+          setFocus({ until: e.until, minutes: e.minutes });
           break;
         case "sky": {
           const { type: _t, ...rest } = e;
@@ -226,10 +271,16 @@ export default function App() {
           break;
       }
     },
-    [patch, push, summon, dismiss],
+    [patch, push, summon, dismiss, surface],
   );
 
   const { status, send } = useCore(onEvent);
+  // Dev only: `__moment("Wicket! ...")` replays a cricket moment.
+  useEffect(() => {
+    if (import.meta.env.DEV)
+      (window as unknown as { __moment?: (t: string) => void }).__moment = (text) =>
+        onEvent({ type: "cricket.event", kind: "wicket", text, match: "dev" });
+  }, [onEvent]);
   const sendRef = useRef(send);
   sendRef.current = send;
   useEffect(() => onShellHide((refocus) => sendRef.current({ type: "window.hide", refocus })), []);
@@ -273,10 +324,50 @@ export default function App() {
   const liveSky = devSky ? ({ conditions: devSky } as Sky) : sky;
   const lat = settings?.location.lat ?? 12.97;
   const lon = settings?.location.lon ?? 77.59;
-  const world = useMemo(
-    () => liveWorld(resolveWorld(devWorld ?? (devDate ? "auto" : settings?.look.theme), now, settings?.persona.birthday), now, { lat, lon }, liveSky),
+  // Dev only: ?cricket previews a live match.
+  const devCricket = import.meta.env.DEV && new URLSearchParams(location.search).has("cricket");
+  const match: CricketMatch | null = devCricket
+    ? {
+        id: "dev", title: "1st ODI", state: "in", status: "India chose to bat",
+        teams: [
+          { name: "India", abbr: "IND", score: "187/3 (32.4 ov)", batting: true },
+          { name: "Sri Lanka", abbr: "SL", score: "" },
+        ],
+        batters: [{ name: "V Kohli", runs: 52, balls: 48 }, { name: "KL Rahul", runs: 31, balls: 40 }],
+      }
+    : cricket;
+  const team = settings?.cricket?.team ?? "India";
+  // A live match of yours lights the floodlights, unless you pinned a theme yourself.
+  const theme0 = devWorld ?? (devDate ? "auto" : settings?.look.theme);
+  const matchLive = match?.state === "in" && (theme0 ?? "auto") === "auto";
+  const matchName = match ? match.teams.map((t) => t.name).join(" v ") : "";
+  const baseWorld = useMemo(
+    () =>
+      matchLive
+        ? { ...WORLDS["match-day"], name: matchName, tagline: `${match?.title ?? "Match day"}. Floodlights on.` }
+        : liveWorld(resolveWorld(theme0, now, settings?.persona.birthday), now, { lat, lon }, liveSky),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [settings?.look.theme, settings?.persona.birthday, now, lat, lon, liveSky?.conditions, liveSky?.cloud, devDate],
+    [theme0, settings?.persona.birthday, now, lat, lon, liveSky?.conditions, liveSky?.cloud, devDate, matchLive, matchName],
+  );
+
+  // Focus mode: a slow sandstorm with the time left, until it clears.
+  // Dev only: ?focus=38 previews 38 minutes of focus.
+  const devFocus = import.meta.env.DEV ? new URLSearchParams(location.search).get("focus") : null;
+  const [devFocusAt] = useState(() => (devFocus ? new Date(Date.now() + Number(devFocus) * 60000).toISOString() : null));
+  const focusIso = devFocusAt ?? focus.until;
+  const [tick, setTick] = useState(() => Date.now());
+  useEffect(() => {
+    if (!focusIso) return;
+    setTick(Date.now());
+    const t = window.setInterval(() => setTick(Date.now()), 20000);
+    return () => window.clearInterval(t);
+  }, [focusIso]);
+  const focusUntil = focusIso ? new Date(focusIso) : null;
+  const focusing = Boolean(focusUntil && focusUntil.getTime() > tick);
+  const world = useMemo(
+    () => (focusing && focusUntil ? focusWorld(focusUntil, new Date(tick)) : baseWorld),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [focusing, focusIso, tick, baseWorld],
   );
 
   // Theme tokens live on <html>; a short blur hides the crossfade overlap.
@@ -335,6 +426,62 @@ export default function App() {
   const placeholder =
     orb === "listening" ? "Listening…" : orb === "speaking" ? "Speaking… (Esc to stop)" : orb === "thinking" ? "Thinking… (Esc to stop)" : "Ask Jarvis";
   const isVisible = visible !== "false";
+  visibleRef.current = visible;
+
+  // Dismissed, Jarvis rests in the dock (a native strip the core shows above the
+  // taskbar). The page draws its picture and sends it over. Dev only: ?dock
+  // shows that picture in the page instead.
+  const devDock = import.meta.env.DEV && new URLSearchParams(location.search).has("dock");
+  const docked = windowMode === "dock";
+  // Only the desktop window (opened by the core with ?shell) sends the dock its
+  // picture; a browser tab on the same core must not overwrite it.
+  const realShell = !import.meta.env.DEV && new URLSearchParams(location.search).has("shell");
+
+  // The dock's one line: a cricket moment, the score, the focus timer, or what Jarvis is doing.
+  const batting = match?.teams.find((t) => t.batting);
+  const dockInfo: { line: string; sub?: string; tone?: "moment" | "live" | "focus" } = moment
+    ? { line: moment, tone: "moment" }
+    : match && match.state === "in"
+      ? {
+          line: match.teams.map((t) => `${t.abbr}${t.score ? " " + t.score.replace(" ov)", ")") : ""}`).join(" v "),
+          sub: match.batters?.length
+            ? match.batters.map((b) => `${b.name.split(" ").pop()} ${b.runs}*`).join(" · ")
+            : match.status || batting?.name,
+          tone: "live",
+        }
+      : focusing && focusUntil
+        ? { line: world.name, sub: "Alerts muted", tone: "focus" }
+        : orb === "thinking"
+          ? { line: "Thinking…" }
+          : orb === "speaking"
+            ? { line: "Speaking…" }
+            : orb === "listening"
+              ? { line: "Listening…" }
+              : { line: "Jarvis", sub: `${settings?.behaviour.hotkey ?? "Ctrl+Alt+J"} or clap twice` };
+
+  // Draw the dock whenever what it shows changes; animate only while the worm
+  // surfaces (2.6 s) or Jarvis listens or thinks. Timers, not animation frames:
+  // the page is hidden while docked, and hidden pages get no frames.
+  useEffect(() => {
+    if (!(docked && realShell) && !devDock) return;
+    const canvas = dockCanvas.current ?? (dockCanvas.current = document.createElement("canvas"));
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const breathing = !reduced && (orb === "listening" || orb === "thinking");
+    const began = performance.now();
+    let timer = 0;
+    const frame = () => {
+      const now = performance.now();
+      const p = surfacedAt.current ? (now - surfacedAt.current) / 2600 : 1;
+      const surface = !reduced && p < 1 ? p : null;
+      const breathe = breathing ? ((now - began) / 1400) % 1 : null;
+      drawDock(canvas, world, dockInfo, { surface, breathe }, window.devicePixelRatio || 1);
+      if (docked && realShell) sendRef.current({ type: "dock.frame", ...framePixels(canvas) });
+      if (surface !== null || breathe !== null) timer = window.setTimeout(frame, surface !== null ? 42 : 90);
+    };
+    frame();
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docked, devDock, world, dockInfo.line, dockInfo.sub, dockInfo.tone, orb, surfacing, theme]);
 
   // A click on open sky or sand (not on words or controls) wakes the world up:
   // walkers cross the dune, or a flier lifts off. Selecting text never counts.
@@ -347,8 +494,16 @@ export default function App() {
   const latest = exchanges[exchanges.length - 1];
 
   return (
+    <>
+    {devDock && (
+      <canvas
+        className="dock-preview"
+        ref={dockCanvas}
+        style={{ width: DOCK_W + DOCK_PAD * 2, height: DOCK_H + DOCK_PAD * 2 }}
+      />
+    )}
     <div className={`stage${theming ? " theming" : ""}`} onClick={pokeWorld}>
-      <Scene world={world} busy={orb === "thinking" || devBusy} api={sceneApi} />
+      <Scene world={world} busy={orb === "thinking" || devBusy} api={sceneApi} paused={windowMode !== "full"} />
       <div
         className="hud"
         data-visible={visible}
@@ -384,7 +539,7 @@ export default function App() {
         <div className="sand" ref={sandRef} data-frost={world.frost || undefined} style={{ bottom: CREST }} aria-hidden />
 
         <div className="slot panel-wrap">
-          <section className="panel" aria-hidden={!isVisible}>
+          <section className="panel" aria-hidden={!isVisible} data-score={match && !showSettings ? true : undefined}>
             <header className="panel-head">
               <span className="status-dot" data-status={status} title={`core ${status}`} />
               <span className="wordmark">Jarvis</span>
@@ -402,6 +557,8 @@ export default function App() {
                 <GearIcon />
               </button>
             </header>
+
+            {match && !showSettings && <Scoreboard match={match} team={team} moment={moment} flare={flare} />}
 
             {showSettings && settings ? (
               <div className="view sheet" key="settings">
@@ -440,7 +597,7 @@ export default function App() {
                     </div>
                     {status === "open" && (
                       <div className="chips">
-                        {SUGGESTIONS.map((s) => (
+                        {(focusing ? ["How long left?", "End focus"] : SUGGESTIONS).map((s) => (
                           <button key={s} className="chip suggestion" onClick={() => ask(s)}>
                             {s}
                           </button>
@@ -524,5 +681,6 @@ export default function App() {
       </div>
       <Toasts toasts={toasts} dismiss={dismissToast} />
     </div>
+    </>
   );
 }

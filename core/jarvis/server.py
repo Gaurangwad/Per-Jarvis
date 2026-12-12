@@ -19,9 +19,15 @@ Core -> HUD events
   toast      {message, level}
   level      {value}                 mic level while listening / voice level while speaking (0..1)
   dismiss    {}                      a third clap withdrew the wake
+  window     {mode: full | dock | hidden}
+  focus      {until, minutes}        focus mode on (until set) or off
+  cricket    {match}                 the followed team's live / today's match, or null
+  cricket.event {kind, text, match}  wicket | star_in | star_50 | star_100 | result
 
 HUD -> core
   ask {text} | cancel | listen | voice.sample | settings.update {patch} | history.clear | ping
+  window.hide {refocus} | window.show (dock clicked) | window.away (dock closed)
+  dock.frame {w, h, rgba}            the dock's picture (base64 RGBA), drawn by the HUD (dock.py)
   booking.choose {proposal, index} | booking.confirm {proposal} | booking.cancel {proposal}
   google.auth                       run the Google sign-in in the browser
   ops.run {job: brief | summary}    run a daily job now, phone push included
@@ -33,6 +39,7 @@ Card kinds: weather, meetings, digest, email, slots, invite, booked, draft, goog
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import uuid
 from pathlib import Path
@@ -45,14 +52,16 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .brain import AllProvidersFailed, Brain, build_providers
 from .cal.booking import Scheduler
-from .commands import match_command
+from .commands import _norm, match_command
 from .config import Settings
 from .google.api import GoogleAPI
 from .google.auth import GoogleAuth, NeedsGoogleAuth
 from .hotkey import GlobalHotkey
 from .mail.intents import match_booking, match_mail
 from .ops.daily import DailyRunner
+from .ops.focus import Focus, match_focus
 from .ops.sky import SkyWatcher
+from .ops.cricket import CricketWatcher
 from .ops.intents import match_ops
 from .ops.notify import Notifier, configured
 from .store import Store
@@ -109,7 +118,10 @@ class Core:
         self.scheduler = Scheduler(self.google, self.settings.get, self.store)
         self.notifier = Notifier(self.settings.get)
         self.daily = DailyRunner(self)
+        self.focus = Focus(self)
+        self.notifier.muted = self._push_muted
         self.sky = SkyWatcher(self)
+        self.cricket = CricketWatcher(self)
         tools = default_tools(self.settings.get) + google_tools(self) + memory_tools(self)
         self.brain = Brain(self.settings.get, self.store, tools, providers_factory=providers_factory)
         self.current: asyncio.Task | None = None
@@ -130,11 +142,34 @@ class Core:
             "notify": {**configured(), "last_error": self.notifier.last_error},
             "memories": self.store.memories(),
             "sky": self.sky.latest,
+            "focus": self.focus.state(),
+            "cricket": self.cricket.latest,
+            "window": self.shell.mode if self.shell else "full",
         }
+
+    def _dock_position(self) -> str | None:
+        b = self.settings.get()["behaviour"]
+        return (b.get("dock_position") or "right") if b.get("dock", True) else None
+
+    def _allowed_in_focus(self, kind: str) -> bool:
+        if kind in ("test", "booked"):  # things you just asked for
+            return True
+        return kind == "prep" and self.settings.get()["behaviour"].get("focus_allow_prep", True)
+
+    def _push_muted(self, category: str) -> bool:
+        return self.focus.active() and not self._allowed_in_focus(category)
+
+    def may_speak(self, kind: str) -> bool:
+        """Jarvis speaking up on its own (not answering you): never during focus, unless allowed."""
+        if not self.voice:
+            return False
+        return not self.focus.active() or self._allowed_in_focus(kind)
 
     async def summon(self, via: str) -> None:
         if self.shell and not await asyncio.to_thread(self.shell.show):
             return  # the window was closed and is reopening; the page shows itself on load
+        if self.shell:
+            await self.hub.broadcast({"type": "window", "mode": self.shell.mode})
         await self.hub.broadcast({"type": "summon", "via": via})
         note = self.updates.toast() if self.updates else None
         if note:
@@ -148,7 +183,21 @@ class Core:
                 await self.start_ask(text)
         elif kind == "window.hide":
             if self.shell:
-                await asyncio.to_thread(self.shell.hide, bool(msg.get("refocus", True)))
+                await asyncio.to_thread(self.shell.hide, bool(msg.get("refocus", True)), self._dock_position())
+                await self.hub.broadcast({"type": "window", "mode": self.shell.mode})
+        elif kind == "window.show":
+            await self.summon("dock")
+        elif kind == "window.away":
+            if self.shell:
+                await asyncio.to_thread(self.shell.away)
+                await self.hub.broadcast({"type": "window", "mode": self.shell.mode})
+        elif kind == "dock.frame":
+            if self.shell and self.shell.dock:
+                try:
+                    rgba = base64.b64decode(str(msg.get("rgba", "")))
+                    await asyncio.to_thread(self.shell.dock.set_frame, int(msg.get("w", 0)), int(msg.get("h", 0)), rgba)
+                except (ValueError, TypeError):
+                    pass
         elif kind == "cancel":
             if self.current and not self.current.done():
                 self.current.cancel()
@@ -169,6 +218,10 @@ class Core:
                 if self.voice:
                     self.voice.reload_settings()
                 await self.hub.broadcast({"type": "settings", "settings": new})
+                if self.shell and self.shell.mode == "dock" and "behaviour" in patch:
+                    # Dock switched off or moved while showing: follow it.
+                    await asyncio.to_thread(self.shell.hide, False, self._dock_position())
+                    await self.hub.broadcast({"type": "window", "mode": self.shell.mode})
         elif kind in ("booking.choose", "booking.confirm", "booking.cancel"):
             # A click is user input, so it goes through the same local path as typing it.
             proposal = msg.get("proposal")
@@ -202,6 +255,18 @@ class Core:
         ask_id = uuid.uuid4().hex[:8]
         emit = self.hub.broadcast
         await emit({"type": "ask", "id": ask_id, "text": text})
+
+        focus = match_focus(_norm(text))
+        if focus:
+            if focus.kind == "start":
+                reply = await self.focus.start(focus.minutes)
+            elif focus.kind == "stop":
+                reply = await self.focus.stop()
+            else:
+                reply = self.focus.status()
+            await emit({"type": "token", "id": ask_id, "text": reply})
+            await emit({"type": "done", "id": ask_id, "provider": "local"})
+            return
 
         cmd = match_command(text)
         if cmd:
@@ -363,17 +428,45 @@ def create_app(core: Core | None = None, enable_hotkey: bool = True, enable_voic
         if enable_daily:
             core.daily.start()
             core.sky.start()
+            core.cricket.start()
+        core.focus.resume()
+        if core.shell and core.shell.ok:
+            from .dock import NativeDock
+
+            loop = asyncio.get_running_loop()
+
+            def dock_clicked(hit: str) -> None:  # on the dock's thread
+                msg = {"type": "window.show" if hit == "open" else "window.away"}
+                loop.call_soon_threadsafe(lambda: loop.create_task(core.handle(msg)))
+
+            core.shell.dock = NativeDock(dock_clicked)
+            core.shell.dock.start()
         if core.shell:
             async def open_window() -> None:
                 await asyncio.sleep(0.5)  # let uvicorn start listening first
                 await asyncio.to_thread(core.shell.show)
 
             asyncio.get_running_loop().create_task(open_window())
+
+            async def guard_dock() -> None:
+                while True:
+                    await asyncio.sleep(2)
+                    try:
+                        await asyncio.to_thread(core.shell.guard)
+                    except Exception:
+                        log.exception("dock guard failed")
+
+            dock_guard = asyncio.get_running_loop().create_task(guard_dock())
         if core.updates:
             core.updates.start()
         yield
+        if core.shell:
+            dock_guard.cancel()
+            if core.shell.dock:
+                core.shell.dock.stop()
         core.daily.stop()
         core.sky.stop()
+        core.cricket.stop()
         if core.updates:
             core.updates.stop()
         if core.hotkey:

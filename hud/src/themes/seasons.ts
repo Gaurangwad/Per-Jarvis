@@ -47,6 +47,23 @@ export interface World {
   moon?: number;
   /** Real weather laid over the world (themes/live.ts). */
   overlay?: { rain: boolean; storm: boolean; cloud: number; fog: boolean };
+  /** A dust storm, 0..1: denser, slower sand and a drifting veil (focus mode). */
+  storm?: number;
+}
+
+/** Focus mode: the world gives way to a slow sandstorm until time's up. */
+export function focusWorld(until: Date, now: Date): World {
+  const left = Math.max(1, Math.round((until.getTime() - now.getTime()) / 60000));
+  const clock = until.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const base = WORLDS.sandstorm;
+  return {
+    ...base,
+    name: `Focus · ${left} min`,
+    tagline: `Alerts are muted. The storm clears at ${clock}.`,
+    light: { ...base.light, r: 20, halo: "rgba(255,160,90,0.5)" },
+    stars: 0,
+    storm: 1,
+  };
 }
 
 export const WORLDS: Record<string, World> = {

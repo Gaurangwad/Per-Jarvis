@@ -139,6 +139,30 @@ export function SettingsPanel({ settings, usage, providers, update, clearHistory
         >
           Hide on click-away: {settings.behaviour.hide_on_blur !== false ? "on" : "off"}
         </button>
+        <button
+          className="btn"
+          aria-pressed={settings.behaviour.dock !== false}
+          onClick={() => {
+            // off → right → centre → left → off
+            const order = ["off", "right", "centre", "left"] as const;
+            const now = settings.behaviour.dock === false ? "off" : (settings.behaviour.dock_position ?? "right");
+            const next = order[(order.indexOf(now) + 1) % order.length];
+            update({ behaviour: next === "off" ? { dock: false } : { dock: true, dock_position: next } });
+          }}
+          title="A small strip above the taskbar while Jarvis rests"
+        >
+          Dock: {settings.behaviour.dock === false ? "off" : (settings.behaviour.dock_position ?? "right")}
+        </button>
+        {settings.cricket && (
+          <button
+            className="btn"
+            aria-pressed={settings.cricket.enabled}
+            onClick={() => update({ cricket: { enabled: !settings.cricket!.enabled } })}
+            title={`Live scores when ${settings.cricket.team} play; the worm surfaces for wickets and ${settings.cricket.star}`}
+          >
+            Cricket: {settings.cricket.enabled ? "on" : "off"}
+          </button>
+        )}
         <button className="btn" onClick={clearHistory}>
           Clear conversation
         </button>

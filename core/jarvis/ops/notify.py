@@ -64,6 +64,8 @@ class Notifier:
         # Looked up at call time, so tests can swap the module's get_secret.
         self.secret = secret or (lambda name: get_secret(name))
         self.last_error: str | None = None
+        # Focus mode holds pushes back: given a category, says whether it's muted right now.
+        self.muted: Callable[[str], bool] = lambda category: False
 
     def _channels(self) -> list[str]:
         cfg = self.settings_getter().get("notify", {})
@@ -88,6 +90,9 @@ class Notifier:
         result = PushResult()
         if category != "test" and not cfg.get(category, True):
             result.skipped = f"{category} pushes are off"
+            return result
+        if category != "test" and self.muted(category):
+            result.skipped = "focus mode is on"
             return result
         channels = self._channels()
         if not channels:

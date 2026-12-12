@@ -83,6 +83,16 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "summary_enabled": True,
         "meeting_prep": True,  # a prep card 10 minutes before each meeting
         "meeting_prep_spoken": True,  # and a one-line spoken heads-up
+        "focus_minutes": 45,  # "focus mode" with no length given
+        "focus_allow_prep": True,  # meeting prep still comes through during focus
+        "dock": True,  # dismissed, Jarvis shrinks to a sand strip at the screen's edge instead of vanishing
+        "dock_position": "right",  # left | centre | right, just above the taskbar
+    },
+    "cricket": {
+        "enabled": True,  # live scores when the team below is playing
+        "team": "India",  # men's national side, as ESPN names it
+        "star": "Kohli",  # the batter whose arrival, 50 and 100 wake the worm
+        "spoken": True,  # say wickets and milestones out loud (never during focus)
     },
     "notify": {
         "channel": "auto",  # auto (Telegram, else ntfy) | telegram | ntfy | both | off
@@ -94,6 +104,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "digest": True,
         "account": True,  # Google sign-in expired
         "prep": False,  # "Meeting in 10 min: <title>" (off by default: the laptop already tells you)
+        "cricket": False,  # "Kohli 50*. India 187/3" (off by default)
     },
 }
 
