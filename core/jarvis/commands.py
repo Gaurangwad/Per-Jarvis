@@ -37,9 +37,18 @@ def match_command(text: str) -> CommandResult | None:
     if t in {"text mode", "voice off", "voice mode off", "silent", "quiet"}:
         return CommandResult("Text mode. I'll keep quiet.", {"voice": {"mode": "text"}})
     if t in {"wit on", "be witty"}:
-        return CommandResult("Wit engaged. Brace yourself.", {"persona": {"wit": True}})
+        return CommandResult("Wit on. I'll keep it to the moments that can take it.", {"persona": {"wit": True}})
     if t in {"wit off", "be serious", "no jokes"}:
         return CommandResult("Understood. Plain and brief.", {"persona": {"wit": False}})
+    if t in {"be sarcastic", "more sarcasm", "sarcasm on", "roast me"}:
+        return CommandResult(
+            "Very well. I'll be insufferable, but only about things that don't matter.",
+            {"persona": {"wit": True, "sarcasm": "often"}},
+        )
+    if t in {"less sarcasm", "tone it down"}:
+        return CommandResult("Noted. Sarcasm on special occasions only.", {"persona": {"sarcasm": "sometimes"}})
+    if t in {"no sarcasm", "sarcasm off", "stop being sarcastic"}:
+        return CommandResult("Sarcasm off. Wit stays, minus the edge.", {"persona": {"sarcasm": "off"}})
     if t in {"clear history", "new chat", "forget this conversation", "start over"}:
         return CommandResult("Fresh start. Conversation cleared.", clear_history=True)
     m = re.match(r"(?:switch|change) (?:to )?(?:an? )?([a-z ]+?) accent$", t)

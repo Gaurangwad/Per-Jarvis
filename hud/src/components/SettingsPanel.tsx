@@ -96,6 +96,19 @@ export function SettingsPanel({ settings, usage, providers, update, clearHistory
         </button>
         <button
           className="btn"
+          disabled={!settings.persona.wit}
+          aria-pressed={settings.persona.wit && (settings.persona.sarcasm ?? "sometimes") !== "off"}
+          onClick={() => {
+            const order = ["off", "sometimes", "often"] as const;
+            const now = settings.persona.sarcasm ?? "sometimes";
+            update({ persona: { sarcasm: order[(order.indexOf(now) + 1) % order.length] } });
+          }}
+          title="Dry sarcasm on trivial questions only; never when something matters"
+        >
+          Sarcasm: {settings.persona.wit ? settings.persona.sarcasm ?? "sometimes" : "off"}
+        </button>
+        <button
+          className="btn"
           aria-pressed={settings.voice.mode === "vocal"}
           onClick={() => update({ voice: { mode: settings.voice.mode === "vocal" ? "text" : "vocal" } })}
         >

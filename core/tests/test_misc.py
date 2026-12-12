@@ -101,3 +101,38 @@ def test_hide_on_blur_defaults_on(tmp_path):
     from jarvis.config import Settings
 
     assert Settings(tmp_path / "settings.json").get()["behaviour"]["hide_on_blur"] is True
+
+
+def _prompt_settings(sarcasm: str, wit: bool = True) -> dict:
+    return {
+        "location": {"timezone": "Asia/Kolkata", "label": "Bengaluru"},
+        "persona": {"wit": wit, "sarcasm": sarcasm},
+        "voice": {"mode": "text"},
+    }
+
+
+class _Roll:
+    def __init__(self, value: float) -> None:
+        self.value = value
+
+    def random(self) -> float:
+        return self.value
+
+
+@pytest.mark.parametrize("sarcasm, wit, roll, licensed", [
+    ("sometimes", True, 0.1, True),
+    ("sometimes", True, 0.9, False),  # most answers stay straight
+    ("often", True, 0.7, True),
+    ("off", True, 0.0, False),
+    ("often", False, 0.0, False),  # wit off means no sarcasm either
+])
+def test_sarcasm_license(sarcasm, wit, roll, licensed):
+    from jarvis.brain.prompts import system_prompt
+
+    prompt = system_prompt(_prompt_settings(sarcasm, wit), rng=_Roll(roll))
+    assert ("Sarcasm is allowed" in prompt) is licensed
+
+
+def test_sarcasm_commands():
+    assert match_command("be sarcastic").patch == {"persona": {"wit": True, "sarcasm": "often"}}
+    assert match_command("no sarcasm").patch == {"persona": {"sarcasm": "off"}}

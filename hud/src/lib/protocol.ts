@@ -26,7 +26,7 @@ export interface WeatherData {
 export type Card = { kind: "weather"; data: WeatherData } | { kind: string; data: unknown };
 
 export interface Settings {
-  persona: { wit: boolean };
+  persona: { wit: boolean; sarcasm?: "off" | "sometimes" | "often" };
   voice: { mode: "text" | "vocal"; accent: string; voice: string; speed: number };
   brain: { providers: string[]; [k: string]: unknown };
   location: { label: string; lat: number; lon: number; timezone: string };

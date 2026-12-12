@@ -24,7 +24,8 @@ def data_dir() -> Path:
 
 
 DEFAULT_SETTINGS: dict[str, Any] = {
-    "persona": {"wit": True},
+    # sarcasm: off | sometimes | often. Only on trivial questions, never when it matters.
+    "persona": {"wit": True, "sarcasm": "sometimes"},
     "voice": {
         "mode": "text",  # "text" | "vocal"
         "accent": "british",  # british | american | indian | chinese
