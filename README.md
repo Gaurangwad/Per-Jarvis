@@ -66,6 +66,43 @@ npm run dev
 Open http://localhost:1420. `Ctrl+Alt+J` (handled by the core) summons the HUD and `Esc`
 dismisses it. Try "what's the weather?" or "latest news on Chandrayaan".
 
+That's the developer setup. For everyday use, run it as a desktop app instead (next section).
+
+## Run it as a desktop app
+
+The core serves the built HUD itself and shows it in a Microsoft Edge app window: no address
+bar, its own Edge profile (`Documents\Jarvis\shell`, separate from your browsing), and no
+Node or dev server at run time. This stands in for the Tauri shell, which Application Control
+blocks on this laptop (see the note below). Build the HUD once with `npm run build` in `hud/`
+(the updater rebuilds it after that).
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install-shortcuts.ps1   # adds a "Jarvis" desktop shortcut
+```
+
+- **Start**: double-click the shortcut (or run `scripts\start-jarvis.ps1`). The core starts
+  hidden and opens the HUD at the bottom-centre of the screen. If Jarvis is already running,
+  the shortcut just brings the HUD up.
+- **Summon / dismiss**: `Ctrl+Alt+J` or a double clap shows it in front; `Esc`, an orb click or
+  a third clap hides it, and the keyboard goes back to the app you were in. Closing the window
+  is fine: the next summon reopens it.
+- **Stop**: `scripts\stop-jarvis.ps1` (stops the core and closes only Jarvis's Edge window).
+- **Start at sign-in** (optional): `scripts\install-shortcuts.ps1 -Startup`; undo with
+  `-RemoveStartup`.
+- **Logs**: `Documents\Jarvis\logs\core.log` and `update.log`.
+
+### Self-update
+
+Every fresh start first runs `scripts\update-jarvis.ps1`, which pulls new commits from
+GitHub's `main` and rebuilds only what changed (`uv sync` if the Python dependencies changed,
+`npm ci` / `npm run build` if the HUD changed). Run it by hand to update now: it restarts Jarvis
+if it was running. While Jarvis runs, the core checks GitHub once a day and, when an update is
+waiting, the next summon shows a one-time "update ready" toast.
+
+It only ever fast-forwards and never discards anything. It skips, and logs why, when you're not
+on `main`, when tracked files have local changes, when this copy has commits GitHub doesn't, or
+when GitHub is unreachable. A failed update never stops Jarvis from starting.
+
 ## Voice
 
 - **Double-clap** (two claps within ~0.8 s) opens the HUD and listens for a question. A third
@@ -107,7 +144,7 @@ On this laptop Smart App Control / Application Control blocks unsigned executabl
 - the venv uses the system Python (`C:\Python314`), because uv's downloaded Python is blocked;
 - the Tauri CLI's native module is blocked, so the Tauri shell can't build here yet. A locally
   compiled (unsigned) HUD exe would likely be blocked too. Until that's sorted, the HUD runs in
-  the browser.
+  a signed Edge app window driven by the core (see "Run it as a desktop app").
 
 ## Mail + calendar (Google)
 

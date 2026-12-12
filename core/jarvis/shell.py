@@ -54,6 +54,7 @@ class Shell:
         self.hwnd: int | None = None
         self._lock = threading.Lock()
         self._proc: subprocess.Popen | None = None
+        self._previous: int | None = None  # the window you were in before a summon
         self.ok = sys.platform == "win32" and find_edge() is not None
         if self.ok:
             self.user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -142,14 +143,21 @@ class Shell:
                 return
         log.warning("the HUD window didn't appear")
 
-    def _front(self, hwnd: int) -> None:
-        u = self.user32
-        u.ShowWindow(hwnd, SW_RESTORE if u.IsIconic(hwnd) else SW_SHOW)
+    def _focus(self, hwnd: int) -> None:
         # Windows only lets the foreground app hand focus over. A tapped Alt key
         # counts as input from this process, which lifts that lock for a clap.
+        u = self.user32
         u.keybd_event(VK_MENU, 0, 0, 0)
         u.keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0)
         u.SetForegroundWindow(hwnd)
+
+    def _front(self, hwnd: int) -> None:
+        u = self.user32
+        current = u.GetForegroundWindow()
+        if current and current != hwnd:
+            self._previous = current
+        u.ShowWindow(hwnd, SW_RESTORE if u.IsIconic(hwnd) else SW_SHOW)
+        self._focus(hwnd)
 
     # ---- show / hide ------------------------------------------------------------------
     def show(self) -> bool:
@@ -171,4 +179,9 @@ class Shell:
             hwnd = self._find()
             if hwnd:
                 log.info("hiding the HUD window")
-                self.user32.ShowWindow(hwnd, SW_HIDE)
+                u = self.user32
+                u.ShowWindow(hwnd, SW_HIDE)
+                # A hidden window would keep the keyboard: hand it back to where you were.
+                prev = self._previous
+                if prev and u.IsWindow(prev) and u.IsWindowVisible(prev):
+                    self._focus(prev)

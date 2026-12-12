@@ -113,6 +113,7 @@ class Core:
         self.hotkey: GlobalHotkey | None = None
         self.voice = None  # VoiceEngine, started by the app lifespan when enabled
         self.shell = None  # Shell (Edge app window), when the core runs as the desktop app
+        self.updates = None  # UpdateWatcher, in desktop-app mode
 
     def hello(self) -> dict[str, Any]:
         return {
@@ -130,6 +131,9 @@ class Core:
         if self.shell and not await asyncio.to_thread(self.shell.show):
             return  # the window was closed and is reopening; the page shows itself on load
         await self.hub.broadcast({"type": "summon", "via": via})
+        note = self.updates.toast() if self.updates else None
+        if note:
+            await self.hub.broadcast(note)
 
     async def handle(self, msg: dict[str, Any]) -> None:
         kind = msg.get("type")
@@ -332,6 +336,9 @@ def create_app(core: Core | None = None, enable_hotkey: bool = True, enable_voic
         from .shell import Shell
 
         core.shell = Shell(window_url)
+        from .updates import UpdateWatcher
+
+        core.updates = UpdateWatcher(core)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -353,8 +360,12 @@ def create_app(core: Core | None = None, enable_hotkey: bool = True, enable_voic
                 await asyncio.to_thread(core.shell.show)
 
             asyncio.get_running_loop().create_task(open_window())
+        if core.updates:
+            core.updates.start()
         yield
         core.daily.stop()
+        if core.updates:
+            core.updates.stop()
         if core.hotkey:
             core.hotkey.stop()
         if core.voice:
