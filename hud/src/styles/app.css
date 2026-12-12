@@ -10,9 +10,9 @@
      source chips    decoration  0 ms   200 ms  fade only
      view swap       lead        0 ms   160 ms  fade + 2 px blur; old view leaves the layout at once
    Rare moments carry the delight budget:
-     clap summon     orb 0 ms / panel 60 ms, 400 ms, scale 0.96 + 8 px blur, origin at the orb
+     clap summon     orb 0 ms / conversation 60 ms, 400 ms, scale 0.96 + 8 px blur, origin at the maw
      clap + maw orb  wormsign 0-300 ms (ripples, trembling mound), worm erupts 300 ms on a spring,
-                     sand thrown 380 ms and pouring off the lip to 1350 ms, panel 520 ms
+                     sand (or snow) thrown 380 ms and pouring off the lip to 1350 ms, conversation 520 ms
                      (full timeline in components/wormRise.ts)
      empty state     title 0 / line 70 / chips 120 ms, 400 ms, rise 8 / 6 / 4 px (shrinking)
      meeting booked  card 0 ms 300 ms; ring draws 80-500 ms; tick 400-620 ms (cause, then effect) */
@@ -47,17 +47,17 @@ html.shell, html.shell body, html.shell #root {
 .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-feature-settings: normal; }
 svg { flex: none; }
 
-/* ---------- Stage: everything anchors to the bottom-centre orb ---------- */
+/* ---------- Stage: a world, not a window ----------
+   Back to front: the scene canvas (sky, dunes, weather), the worm in its burrow,
+   the foreground dune, thrown sand, then the floating conversation. Nothing sits
+   in a box: text floats on the sky, the composer is one frosted pill above the
+   maw, and the maw rests half-sunk in the dune crest. Geometry comes from App
+   (--crest, --sink, --maw). */
 
-.stage {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  flex-direction: column-reverse;
-  align-items: center;
-  gap: 14px;
-  padding: 20px 20px 24px;
-}
+.stage { position: fixed; inset: 0; overflow: hidden; }
+.scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.hud { position: absolute; inset: 0; }
+.foredune { position: absolute; left: 0; bottom: 0; z-index: 2; pointer-events: none; display: block; }
 
 /* Theme change: 200 ms crossfade; a 2 px blur hides the two-state overlap. */
 .stage { transition: filter 200ms ease; }
@@ -78,26 +78,37 @@ svg { flex: none; }
   transition: transform var(--dur-fast) var(--ease-out), opacity var(--dur-ui) ease;
 }
 .orb:active { transform: scale(0.97); }
-.orb-slot { flex: none; }
 .orb canvas { width: 72px; height: 72px; display: block; }
 .orb.dim { opacity: 0.55; }
-/* The maw is a little larger: its teeth need the pixels to read. */
+/* The maw is the hero: sized by App (--orb-size), sunk into the dune. */
 .orb[data-style="maw"],
-.orb[data-style="maw"] canvas { width: 84px; height: 84px; }
+.orb[data-style="maw"] canvas { width: var(--orb-size, 84px); height: var(--orb-size, 84px); }
 /* The maw shows "thinking" by churning its teeth, so it needs no spinner arc. */
 .orb[data-style="maw"] .orb-arc { display: none; }
 
 /* ---------- The worm surfaces (clap summon, maw orb; motion in components/wormRise.ts) ---------- */
 
-.orb-slot { position: relative; }
-/* The orb's bottom edge is the sand line: below it, the worm is buried. */
+.orb-slot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--crest) - var(--sink));
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.orb-slot .orb { pointer-events: auto; }
+.hud[data-orb="rings"] .orb-slot { bottom: calc(var(--crest) + 10px); }
+/* The orb's bottom edge is the burrow floor: below it, the worm is buried
+   (and the foreground dune hides the rest). */
 .burrow { clip-path: inset(-100vh -100vw 0 -100vw); }
 .worm { transform-origin: 50% 100%; will-change: transform; }
 .worm > .orb { display: block; } /* no inline baseline gap: the worm's bottom is the sand line */
 .sand {
   position: absolute;
+  z-index: 3;
   left: 50%;
-  bottom: 0;
   width: 0;
   height: 0;
   pointer-events: none;
@@ -105,30 +116,34 @@ svg { flex: none; }
 .sand > * { position: absolute; left: 0; top: 0; pointer-events: none; }
 /* Wormsign: rings running out across the sand, seen at a low angle. */
 .sand-ripple {
-  width: 150px;
-  height: 22px;
-  margin: -11px 0 0 -75px;
+  width: 260px;
+  height: 36px;
+  margin: -18px 0 0 -130px;
   border-radius: 50%;
   border: 1.5px solid oklch(0.8 0.08 72 / 0.8);
   box-shadow: 0 0 6px oklch(0.8 0.08 72 / 0.35);
 }
 .sand-mound {
-  width: 120px;
-  height: 36px;
-  margin: -18px 0 0 -60px;
+  width: 200px;
+  height: 54px;
+  margin: -27px 0 0 -100px;
   border-radius: 50%;
   background: radial-gradient(closest-side, oklch(0.74 0.09 68), oklch(0.6 0.08 60 / 0.6) 55%, transparent);
   transform-origin: 50% 50%;
 }
 .sand-dome {
-  width: 180px;
-  height: 110px;
-  margin: -78px 0 0 -90px;
+  width: 300px;
+  height: 180px;
+  margin: -128px 0 0 -150px;
   border-radius: 50%;
   background: radial-gradient(closest-side, oklch(0.8 0.07 72 / 0.75), oklch(0.72 0.07 66 / 0.3) 60%, transparent);
   transform-origin: 50% 70%;
 }
 .sand > * { opacity: 0; } /* every sand piece is hidden until its animation runs */
+/* Winter worlds: the worm breaks through snow. */
+.sand[data-frost] .sand-ripple { border-color: oklch(0.96 0.02 250 / 0.85); box-shadow: 0 0 6px oklch(0.9 0.04 250 / 0.4); }
+.sand[data-frost] .sand-mound { background: radial-gradient(closest-side, oklch(0.97 0.01 250), oklch(0.85 0.04 250 / 0.6) 55%, transparent); }
+.sand[data-frost] .sand-dome { background: radial-gradient(closest-side, oklch(0.97 0.01 250 / 0.8), oklch(0.88 0.03 250 / 0.3) 60%, transparent); }
 .sand-grain { border-radius: 50%; }
 /* The panel waits for the worm to clear the sand, then grows out of the maw. */
 .hud[data-orb="maw"][data-visible="true"][data-via="clap"] > .panel-wrap { transition-delay: 520ms; }
@@ -153,15 +168,6 @@ svg { flex: none; }
 
 /* ---------- Summon / dismiss ---------- */
 
-.hud {
-  display: flex;
-  flex-direction: column-reverse;
-  align-items: center;
-  gap: 14px;
-  width: 100%;
-  max-width: 560px;
-}
-
 /* Summon/dismiss motion lives on wrapper slots, so it never overrides the
    orb's own press feedback or card entrances inside them. */
 .slot {
@@ -182,7 +188,7 @@ svg { flex: none; }
 /* Dismiss by Esc: a keyboard action, so it is instant. */
 .hud[data-visible="false"][data-exit="instant"] > .slot { transition: none; }
 /* Outside Tauri (browser dev) the window can't hide, so keep the (dimmed) orb clickable. */
-.hud[data-visible="false"] > .orb-slot { opacity: 1; transform: none; pointer-events: auto; }
+.hud[data-visible="false"] > .orb-slot { opacity: 1; transform: none; }
 
 /* Summon by clap, a rare moment that can carry delight: JS sets "pre" for one
    frame, then "true". Never grow from scale(0). */
@@ -204,41 +210,61 @@ svg { flex: none; }
 .hud[data-visible="true"][data-via="hotkey"] > .slot,
 .hud[data-visible="true"][data-via="api"] > .slot { transition: none; }
 
-/* ---------- Glass panel ---------- */
+/* ---------- Floating conversation (no panel: text sits on the sky) ---------- */
 
-.panel-wrap { width: 100%; }
+.panel-wrap {
+  position: absolute;
+  z-index: 4;
+  inset: 0 0 calc(var(--crest) - var(--sink) + var(--maw) + 6px);
+  display: flex;
+  justify-content: center;
+  padding: 64px 28px 0;
+  pointer-events: none;
+}
+/* A soft pool of shade behind the words, so they read on any sky. */
+.panel-wrap::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(48% 60% at 50% 62%, oklch(from var(--backdrop) l c h / 0.5), transparent 78%);
+  pointer-events: none;
+}
 
 .panel {
+  position: static;
   width: 100%;
-  /* A faint accent light falls from the top edge onto the glass. */
-  background:
-    radial-gradient(120% 70% at 50% -10%, oklch(from var(--accent) l c h / 0.13), transparent 62%),
-    var(--bg);
-  backdrop-filter: blur(28px) saturate(1.4);
-  -webkit-backdrop-filter: blur(28px) saturate(1.4);
-  border: 1px solid var(--line);
-  border-radius: calc(var(--radius) + 4px);
-  box-shadow:
-    inset 0 1px 0 oklch(1 0 0 / 0.08),
-    0 1px 2px oklch(0 0 0 / 0.2),
-    0 12px 24px -12px oklch(0 0 0 / 0.35),
-    0 32px 64px -24px oklch(0 0 0 / 0.5);
-  padding: var(--pad);
+  max-width: 680px;
+  height: 100%;
   display: flex;
   flex-direction: column;
-  gap: var(--gap);
-  max-height: calc(100vh - 140px);
-  overflow: hidden;
+  gap: 14px;
+  pointer-events: auto;
 }
 
+/* The header runs across the top of the window: brand left, tools right. */
 .panel-head {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  padding: 16px 22px;
   color: var(--text-dim);
   font-size: 12px;
-  min-height: 28px;
+  text-shadow: 0 1px 8px oklch(from var(--backdrop) l c h / 0.6);
+  pointer-events: auto;
 }
+.season {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  transition: opacity 400ms var(--ease-out);
+}
+.season::before { content: ""; width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: 0.6; }
+@starting-style { .season { opacity: 0; } }
 .panel-head .spacer { flex: 1; }
 .wordmark {
   color: var(--text);
@@ -269,12 +295,16 @@ svg { flex: none; }
 .status-dot[data-status="closed"] { color: oklch(0.68 0.2 25); }
 
 .scroll {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: calc(var(--gap) + 6px);
-  padding: 2px 4px 2px 0;
-  margin-right: -4px;
+  gap: calc(var(--gap) + 10px);
+  padding: 40px 6px 8px 2px;
+  margin-right: -6px;
+  /* Old messages dissolve into the sky instead of hitting an edge. */
+  mask-image: linear-gradient(to bottom, transparent 0, #000 72px);
   user-select: text;
   scrollbar-width: thin;
   scrollbar-color: var(--line) transparent;
@@ -283,6 +313,25 @@ svg { flex: none; }
 
 /* Settings ⇄ chat: the old view leaves the layout immediately, the new one
    fades in from a 2 px blur so the swap reads as one object changing. */
+/* The newest message sits just above the composer; the first one is pushed down. */
+.scroll > :first-child { margin-top: auto; }
+
+/* Settings get a frosted sheet: forms need a surface. */
+.sheet {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 20px;
+  border-radius: calc(var(--radius) + 6px);
+  background: var(--bg);
+  backdrop-filter: blur(28px) saturate(1.4);
+  -webkit-backdrop-filter: blur(28px) saturate(1.4);
+  border: 1px solid var(--line);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.08), 0 30px 60px -30px oklch(0 0 0 / 0.6);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
 .view {
   transition: opacity 160ms var(--ease-out), filter 160ms var(--ease-out);
 }
@@ -290,9 +339,18 @@ svg { flex: none; }
 
 /* ---------- Empty state (seen once per launch: a small wave is allowed) ---------- */
 
-.empty { display: grid; gap: 4px; padding: 6px 2px 2px; }
-.empty-title { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
-.empty-sub { color: var(--text-dim); font-size: 13.5px; margin-bottom: 8px; }
+.scroll > .empty:first-child { margin: auto 0; }
+.empty { display: grid; justify-items: center; gap: 6px; padding: 0 2px 24px; text-align: center; }
+.empty-title {
+  font-size: clamp(28px, 4.2vw, 44px);
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+  text-wrap: balance;
+  text-shadow: 0 2px 24px oklch(from var(--backdrop) l c h / 0.6);
+}
+.empty-sub { color: var(--text-dim); font-size: 15px; margin-bottom: 14px; text-shadow: 0 1px 12px oklch(from var(--backdrop) l c h / 0.7); }
+.empty .chips { justify-content: center; }
 .empty > * { transition: opacity 400ms var(--ease-out), transform 400ms var(--ease-out); }
 .empty > :nth-child(2) { transition-delay: 70ms; }
 .empty > :nth-child(3) { transition-delay: 120ms; }
@@ -309,10 +367,12 @@ svg { flex: none; }
 .bubble {
   align-self: flex-end;
   max-width: 85%;
-  font-size: 13.5px;
+  font-size: 14px;
   color: var(--text);
-  background: oklch(from var(--accent) l c h / 0.14);
-  border: 1px solid oklch(from var(--accent) l c h / 0.2);
+  background: oklch(from var(--accent) l c h / 0.16);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid oklch(from var(--accent) l c h / 0.24);
   border-radius: 14px 14px 4px 14px;
   padding: 6px 12px;
   text-wrap: pretty;
@@ -321,8 +381,9 @@ svg { flex: none; }
 @starting-style { .bubble { opacity: 0; transform: translateY(4px); } }
 
 .answer {
-  font-size: 14.5px;
-  line-height: 1.6;
+  font-size: 15.5px;
+  line-height: 1.62;
+  text-shadow: 0 1px 14px oklch(from var(--backdrop) l c h / 0.9);
   text-wrap: pretty;
   transition: opacity 200ms var(--ease-out);
 }
@@ -454,25 +515,35 @@ kbd {
 
 /* ---------- Composer ---------- */
 
+/* One frosted pill floating just above the maw. */
 .composer {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 4px 4px 14px;
+  padding: 6px 6px 6px 20px;
   border: 1px solid var(--line);
-  border-radius: 14px;
-  background: oklch(from var(--text) l c h / 0.04);
+  border-radius: 999px;
+  background: var(--bg);
+  backdrop-filter: blur(28px) saturate(1.5);
+  -webkit-backdrop-filter: blur(28px) saturate(1.5);
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.1),
+    0 18px 40px -18px oklch(0 0 0 / 0.6);
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 .composer:focus-within {
   border-color: oklch(from var(--accent) l c h / 0.5);
-  box-shadow: 0 0 0 3px oklch(from var(--accent) l c h / 0.12);
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.1),
+    0 0 0 4px oklch(from var(--accent) l c h / 0.12),
+    0 18px 40px -18px oklch(0 0 0 / 0.6);
 }
 .composer .field {
   flex: 1;
   min-width: 0;
   font: inherit;
-  font-size: 14.5px;
+  font-size: 15px;
   color: var(--text);
   background: transparent;
   border: 0;
@@ -484,11 +555,11 @@ kbd {
 .send {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 38px;
+  height: 38px;
   flex: none;
   border: 0;
-  border-radius: 10px;
+  border-radius: 50%;
   color: oklch(0.18 0.03 250);
   background: var(--accent);
   cursor: pointer;
@@ -509,8 +580,10 @@ kbd {
   border: 1px solid var(--line);
   border-radius: calc(var(--radius) - 2px);
   padding: 12px 14px 14px;
-  background: linear-gradient(180deg, oklch(from var(--text) l c h / 0.055), oklch(from var(--text) l c h / 0.025));
-  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.04);
+  background: var(--bg);
+  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.07), 0 20px 40px -24px oklch(0 0 0 / 0.55);
   transition: opacity 260ms var(--ease-out), transform 260ms var(--ease-out);
 }
 @starting-style { .card { opacity: 0; transform: translateY(6px); } }

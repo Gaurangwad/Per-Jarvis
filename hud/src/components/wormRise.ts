@@ -38,8 +38,13 @@ const RISE = { duration: 0.6, bounce: 0.3 };
 const GRAVITY = 900; // px/s²
 const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)"; // --ease-out
 const SAND = ["rgb(226,190,138)", "rgb(196,152,100)", "rgb(150,108,66)"];
+const SNOW = ["oklch(0.98 0.01 250)", "oklch(0.92 0.03 250)", "oklch(0.85 0.04 255)"];
 
-export function rise(worm: HTMLElement, sand: HTMLElement, wormSize: number): () => void {
+/**
+ * `sink`: how far the worm's bottom sits below the sand line once risen (the maw
+ * rests half-buried in the dune). The sand element marks the sand line.
+ */
+export function rise(worm: HTMLElement, sand: HTMLElement, wormSize: number, sink = 0): () => void {
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const anims: Animation[] = [];
   const spawned: HTMLElement[] = [];
@@ -64,7 +69,9 @@ export function rise(worm: HTMLElement, sand: HTMLElement, wormSize: number): ()
     const g = add("sand-grain");
     const size = 1.4 + Math.random() * 1.8;
     g.style.width = g.style.height = `${size}px`;
-    g.style.background = SAND[Math.floor(Math.random() * SAND.length)];
+    // Winter worlds throw snow: the sand layer carries data-frost.
+    const palette = sand.dataset.frost ? SNOW : SAND;
+    g.style.background = palette[Math.floor(Math.random() * palette.length)];
     // Time to fall back to the sand (y = 0): solve y0 - vy t + g t²/2 = 0.
     const flight = (vy + Math.sqrt(vy * vy - 2 * GRAVITY * y0)) / GRAVITY;
     const n = 12;
@@ -144,7 +151,7 @@ export function rise(worm: HTMLElement, sand: HTMLElement, wormSize: number): ()
     const a = (Math.random() * 0.8 + 0.1) * Math.PI; // 18°..162°, measured from the right, going down
     const side = Math.random() < 0.5 ? -1 : 1;
     const x = Math.cos(a) * r * side;
-    const y = -wormSize / 2 + Math.sin(a) * r * 0.6 - Math.random() * r * 0.4;
+    const y = Math.min(-4, -wormSize / 2 + sink + Math.sin(a) * r * 0.6 - Math.random() * r * 0.4);
     grain(x, y, Math.cos(a) * side * (8 + Math.random() * 18), Math.random() * 20, 450 + Math.random() * 900);
   }
 

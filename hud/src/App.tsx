@@ -4,6 +4,8 @@ import { Cards, SourceChips } from "./components/Cards";
 import { ArrowUpIcon, GearIcon, MicIcon, StopIcon } from "./components/Icons";
 import { Orb } from "./components/Orb";
 import { rise } from "./components/wormRise";
+import { CREST, ForeDune, Scene } from "./components/Scene";
+import { resolveWorld } from "./themes/seasons";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { DailySettings } from "./components/DailySettings";
 import { Toasts, useToasts } from "./components/Toasts";
@@ -41,6 +43,10 @@ const TOOL_LABELS: Record<string, string> = {
 };
 
 const SUGGESTIONS = ["Brief me", "What's next on my calendar?", "Summarise my email"];
+
+/** The maw rests half-sunk in the foreground dune: its size, and how deep below the crest it sits. */
+const MAW = 132;
+const SINK = 40;
 
 function greeting() {
   const h = new Date().getHours();
@@ -87,7 +93,7 @@ export default function App() {
     stopRise.current = null;
     if (how === "clap" && orbStyleRef.current === "maw" && wormRef.current && sandRef.current) {
       // Started before the window shows: WAAPI holds the worm below the sand from frame one.
-      stopRise.current = rise(wormRef.current, sandRef.current, 84);
+      stopRise.current = rise(wormRef.current, sandRef.current, MAW, SINK);
       setEmerge((n) => n + 1);
     }
     await showWindow();
@@ -211,8 +217,20 @@ export default function App() {
   useEffect(() => onShellHide(() => sendRef.current({ type: "window.hide" })), []);
   const busy = orb === "thinking" || orb === "speaking" || orb === "listening";
 
+  // The world follows the season when the theme is "auto": re-check every hour so
+  // it turns over at midnight without a restart.
+  // Dev only: ?date=2026-12-24 previews that day's world.
+  const devDate = import.meta.env.DEV ? new URLSearchParams(location.search).get("date") : null;
+  const [now, setNow] = useState(() => (devDate ? new Date(`${devDate}T12:00`) : new Date()));
+  useEffect(() => {
+    if (devDate) return;
+    const t = window.setInterval(() => setNow(new Date()), 60 * 60 * 1000);
+    return () => window.clearInterval(t);
+  }, [devDate]);
+  const world = resolveWorld(devDate ? "auto" : settings?.look.theme, now);
+
   // Theme tokens live on <html>; a short blur hides the crossfade overlap.
-  const theme = settings?.look.theme ?? "arc-reactor";
+  const theme = world.id;
   const density = settings?.look.density ?? "comfortable";
   const firstTheme = useRef(true);
   useLayoutEffect(() => {
@@ -271,7 +289,15 @@ export default function App() {
 
   return (
     <div className={`stage${theming ? " theming" : ""}`}>
-      <div className="hud" data-visible={visible} data-via={via} data-exit={exit} data-orb={orbStyle}>
+      <Scene world={world} />
+      <div
+        className="hud"
+        data-visible={visible}
+        data-via={via}
+        data-exit={exit}
+        data-orb={orbStyle}
+        style={{ "--crest": `${CREST}px`, "--sink": `${SINK}px`, "--maw": `${orbStyle === "maw" ? MAW : 72}px` } as React.CSSProperties}
+      >
         <div className="slot orb-slot">
           {/* The burrow clips the worm at the sand line; the sand layer is not clipped. */}
           <div className="burrow">
@@ -279,22 +305,31 @@ export default function App() {
               <Orb
                 state={orb}
                 variant={orbStyle}
+                size={orbStyle === "maw" ? MAW : undefined}
+                frost={world.frost}
                 emerge={emerge}
                 levelRef={levelRef}
                 visible
                 dim={!isVisible}
-                onClick={() => (isVisible ? dismiss("pointer") : summon("hotkey"))}
+                onClick={() => {
+                  // The maw is the ear: click it to talk. Esc hides Jarvis.
+                  if (!isVisible) summon("hotkey");
+                  else if (mic && !busy) send({ type: "listen" });
+                  else inputRef.current?.focus();
+                }}
               />
             </div>
           </div>
-          <div className="sand" ref={sandRef} aria-hidden />
         </div>
+        <ForeDune world={world} />
+        <div className="sand" ref={sandRef} data-frost={world.frost || undefined} style={{ bottom: CREST }} aria-hidden />
 
         <div className="slot panel-wrap">
           <section className="panel" aria-hidden={!isVisible}>
             <header className="panel-head">
               <span className="status-dot" data-status={status} title={`core ${status}`} />
               <span className="wordmark">Jarvis</span>
+              <span className="season" key={world.id}>{world.name}</span>
               {settings?.voice.mode === "vocal" && <span className="badge">Voice</span>}
               <span className="spacer" />
               <kbd>{settings?.behaviour.hotkey ?? "Ctrl+Alt+J"}</kbd>
@@ -310,7 +345,7 @@ export default function App() {
             </header>
 
             {showSettings && settings ? (
-              <div className="view" key="settings">
+              <div className="view sheet" key="settings">
               <SettingsPanel
                 settings={settings}
                 usage={usage}
@@ -340,7 +375,7 @@ export default function App() {
                     <div className="empty-title">{status === "open" ? `${greeting()}.` : "Waking up…"}</div>
                     <div className="empty-sub">
                       {status === "open"
-                        ? "Ask anything, or try one of these."
+                        ? world.tagline
                         : "Waiting for the core on 127.0.0.1:8765."}
                     </div>
                     {status === "open" && (

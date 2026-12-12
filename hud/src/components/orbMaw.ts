@@ -45,7 +45,8 @@ export interface MawRenderer {
   draw(ctx: CanvasRenderingContext2D, o: { t: number; dt: number; state: OrbState; level: number; accent: string; reduced: boolean; since?: number }): void;
 }
 
-export function createMaw(size: number, dpr: number): MawRenderer {
+/** `frost`: snow lies on the upper lip (winter worlds). */
+export function createMaw(size: number, dpr: number, frost = false): MawRenderer {
   const c = size / 2;
   const R = size / 2 - 4; // outer edge of the lip; leaves room for the glow
   const px = Math.round(size * dpr);
@@ -116,6 +117,30 @@ export function createMaw(size: number, dpr: number): MawRenderer {
       const r = R * (0.9 + rnd() * 0.09);
       x.fillStyle = rnd() < 0.5 ? "rgba(235,200,150,0.35)" : "rgba(30,16,8,0.45)";
       x.fillRect(c + Math.cos(a) * r, c + Math.sin(a) * r, 0.6, 0.6);
+    }
+    if (frost) {
+      // Snow settles on the upper rim, thickest at the top, gone by the sides.
+      const fg = x.createLinearGradient(0, c - R, 0, c - R * 0.15);
+      fg.addColorStop(0, "rgba(250,252,255,0.98)");
+      fg.addColorStop(0.55, "rgba(225,235,250,0.75)");
+      fg.addColorStop(1, "rgba(225,235,250,0)");
+      x.strokeStyle = fg;
+      x.lineWidth = R * 0.075;
+      lipPath(x, R * 0.03);
+      x.stroke();
+      // Lumps of it on the upper corners, with a cool shadow under each.
+      lipPts.forEach(([X, Y], i) => {
+        if (Y > c - R * 0.45 || i % 2) return;
+        const s = R * (0.035 + rnd() * 0.04) * (1 - (Y - (c - R)) / (R * 0.6));
+        x.fillStyle = "rgba(120,140,185,0.45)";
+        x.beginPath();
+        x.ellipse(X, Y + s * 0.5, s * 1.5, s * 0.8, 0, 0, Math.PI * 2);
+        x.fill();
+        x.fillStyle = "#f7faff";
+        x.beginPath();
+        x.ellipse(X, Y, s * 1.4, s * 0.8, 0, 0, Math.PI * 2);
+        x.fill();
+      });
     }
   });
 

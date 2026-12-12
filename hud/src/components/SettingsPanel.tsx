@@ -1,11 +1,14 @@
 import type { DeepPartial, Settings, ThemeName, Usage } from "../lib/protocol";
+import { WORLDS, WORLD_ORDER, seasonFor } from "../themes/seasons";
 
+// "Auto" follows the season (themes/seasons.ts); the rest pin one world. Each swatch
+// is a tiny slice of that world's sky over its dunes.
 const THEMES: { id: ThemeName; label: string; swatch: string }[] = [
-  { id: "arc-reactor", label: "Arc Reactor", swatch: "oklch(0.82 0.13 210)" },
-  { id: "mark-42", label: "Mark 42 Gold", swatch: "oklch(0.84 0.14 85)" },
-  { id: "sandstorm", label: "Sandstorm", swatch: "oklch(0.8 0.12 70)" },
-  { id: "stealth", label: "Stealth", swatch: "oklch(0.95 0 0)" },
-  { id: "daylight", label: "Daylight", swatch: "oklch(0.58 0.15 250)" },
+  { id: "auto", label: `Auto · ${WORLDS[seasonFor(new Date())].name}`, swatch: "conic-gradient(#c27238, #3a5079, #f3d8a6, #e5748a, #5a737b, #47283a, #c27238)" },
+  ...WORLD_ORDER.map((id) => {
+    const w = WORLDS[id];
+    return { id, label: w.name, swatch: `linear-gradient(${w.sky[1]}, ${w.sky[2]} 55%, ${w.dunes[0]} 56%)` };
+  }),
 ];
 
 const ORBS = [
@@ -42,7 +45,7 @@ export function SettingsPanel({ settings, usage, providers, update, clearHistory
           <button
             key={t.id}
             className="btn"
-            aria-pressed={settings.look.theme === t.id}
+            aria-pressed={(settings.look.theme || "auto") === t.id}
             onClick={() => update({ look: { theme: t.id } })}
           >
             <span className="swatch" style={{ background: t.swatch }} />

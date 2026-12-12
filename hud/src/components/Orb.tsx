@@ -14,6 +14,10 @@ interface Props {
   variant?: string;
   /** Bumped on each clap summon: the maw times its surfacing roar from it. */
   emerge?: number;
+  /** Canvas size in CSS px (the maw defaults to 84, rings to 72). */
+  size?: number;
+  /** Snow on the maw's lip (winter worlds). */
+  frost?: boolean;
 }
 
 const SIZES: Record<string, number> = { rings: 72, maw: 84 };
@@ -22,9 +26,9 @@ const STIFFNESS = 180;
 const DAMPING = 18;
 
 /** The one always-visible element. Canvas runs only while the HUD is visible. */
-export function Orb({ state, levelRef: externalLevel, visible, dim, onClick, variant = "maw", emerge = 0 }: Props) {
+export function Orb({ state, levelRef: externalLevel, visible, dim, onClick, variant = "maw", emerge = 0, size, frost = false }: Props) {
   const style = variant === "rings" ? "rings" : "maw";
-  const SIZE = SIZES[style];
+  const SIZE = size ?? SIZES[style];
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stateRef = useRef(state);
   const fallbackLevel = useRef<number | undefined>(undefined);
@@ -43,7 +47,7 @@ export function Orb({ state, levelRef: externalLevel, visible, dim, onClick, var
     canvas.height = SIZE * dpr;
     const ctx = canvas.getContext("2d")!;
     ctx.scale(dpr, dpr);
-    const maw = style === "maw" ? createMaw(SIZE, dpr) : null;
+    const maw = style === "maw" ? createMaw(SIZE, dpr, frost) : null;
 
     let raf = 0;
     let last = performance.now();
@@ -133,13 +137,14 @@ export function Orb({ state, levelRef: externalLevel, visible, dim, onClick, var
       cancelAnimationFrame(raf);
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [visible, style, SIZE]);
+  }, [visible, style, SIZE, frost]);
 
   return (
     <button
       className={`orb${dim ? " dim" : ""}`}
       data-state={state}
       data-style={style}
+      style={{ "--orb-size": `${SIZE}px` } as React.CSSProperties}
       onClick={onClick}
       aria-label={`Jarvis is ${state}. Click to toggle the panel.`}
     >

@@ -63,7 +63,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "timezone": "Asia/Kolkata",
     },
     "look": {
-        "theme": "arc-reactor",  # arc-reactor | mark-42 | stealth | daylight
+        "theme": "auto",  # auto (follows the season) | sandstorm | winter-dunes | ... (hud/src/themes/seasons.ts)
         "orb": "maw",  # maw | rings
         "density": "comfortable",
         "radius": 16,
