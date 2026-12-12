@@ -36,6 +36,14 @@ body {
   user-select: none;
 }
 
+/* Edge app window (no transparency): a dark ground with the accent lit low at the
+   horizon, where the orb sits. Tauri keeps the transparent window. */
+html.shell, html.shell body, html.shell #root {
+  background:
+    radial-gradient(90% 45% at 50% 100%, oklch(from var(--accent) l c h / 0.12), transparent 70%),
+    var(--backdrop);
+}
+
 .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-feature-settings: normal; }
 svg { flex: none; }
 

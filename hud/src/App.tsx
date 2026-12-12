@@ -9,7 +9,7 @@ import { DailySettings } from "./components/DailySettings";
 import { Toasts, useToasts } from "./components/Toasts";
 import type { Card, CoreEvent, DeepPartial, NotifyStatus, OrbState, Settings, Source, Usage } from "./lib/protocol";
 import { useCore } from "./lib/socket";
-import { hideWindow, showWindow } from "./lib/tauri";
+import { hideWindow, onShellHide, showWindow } from "./lib/tauri";
 
 interface Exchange {
   id: string;
@@ -206,6 +206,9 @@ export default function App() {
   );
 
   const { status, send } = useCore(onEvent);
+  const sendRef = useRef(send);
+  sendRef.current = send;
+  useEffect(() => onShellHide(() => sendRef.current({ type: "window.hide" })), []);
   const busy = orb === "thinking" || orb === "speaking" || orb === "listening";
 
   // Theme tokens live on <html>; a short blur hides the crossfade overlap.

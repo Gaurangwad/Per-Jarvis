@@ -1,6 +1,16 @@
 // Thin wrappers so the HUD also runs in a plain browser during development.
 
-const inTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+export const inTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+// Outside Tauri the HUD runs in an Edge app window that the core shows and hides
+// (core/jarvis/shell.py). It has no transparency, so it gets a themed backdrop.
+if (typeof document !== "undefined" && !inTauri()) document.documentElement.classList.add("shell");
+
+let shellHide: (() => void) | null = null;
+/** How to hide the window when not in Tauri: App passes "ask the core". */
+export function onShellHide(fn: () => void) {
+  shellHide = fn;
+}
 
 export async function showWindow() {
   if (!inTauri()) return;
@@ -12,7 +22,10 @@ export async function showWindow() {
 
 /** Hidden, never closed, so the next summon is instant. */
 export async function hideWindow() {
-  if (!inTauri()) return;
+  if (!inTauri()) {
+    shellHide?.();
+    return;
+  }
   const { getCurrentWindow } = await import("@tauri-apps/api/window");
   await getCurrentWindow().hide();
 }

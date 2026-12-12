@@ -35,10 +35,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from pathlib import Path
 from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from .brain import AllProvidersFailed, Brain, build_providers
@@ -65,7 +67,11 @@ ALLOWED_ORIGINS = {
     "tauri://localhost",  # Tauri on macOS/Linux
     "http://tauri.localhost",  # Tauri on Windows
     "https://tauri.localhost",
+    "http://127.0.0.1:8765",  # the HUD served by the core itself (Edge app window, see shell.py)
+    "http://localhost:8765",
 }
+
+HUD_DIST = Path(__file__).resolve().parents[2] / "hud" / "dist"
 
 
 class Hub:
@@ -106,6 +112,7 @@ class Core:
         self.current: asyncio.Task | None = None
         self.hotkey: GlobalHotkey | None = None
         self.voice = None  # VoiceEngine, started by the app lifespan when enabled
+        self.shell = None  # Shell (Edge app window), when the core runs as the desktop app
 
     def hello(self) -> dict[str, Any]:
         return {
@@ -120,6 +127,8 @@ class Core:
         }
 
     async def summon(self, via: str) -> None:
+        if self.shell and not await asyncio.to_thread(self.shell.show):
+            return  # the window was closed and is reopening; the page shows itself on load
         await self.hub.broadcast({"type": "summon", "via": via})
 
     async def handle(self, msg: dict[str, Any]) -> None:
@@ -128,6 +137,9 @@ class Core:
             text = str(msg.get("text", "")).strip()
             if text:
                 await self.start_ask(text)
+        elif kind == "window.hide":
+            if self.shell:
+                await asyncio.to_thread(self.shell.hide)
         elif kind == "cancel":
             if self.current and not self.current.done():
                 self.current.cancel()
@@ -313,8 +325,13 @@ class Core:
 
 
 def create_app(core: Core | None = None, enable_hotkey: bool = True, enable_voice: bool = False,
-               enable_daily: bool = False) -> FastAPI:
+               enable_daily: bool = False, window_url: str | None = None) -> FastAPI:
+    """window_url: run as the desktop app, opening the HUD there in an Edge app window."""
     core = core or Core()
+    if window_url:
+        from .shell import Shell
+
+        core.shell = Shell(window_url)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -330,6 +347,12 @@ def create_app(core: Core | None = None, enable_hotkey: bool = True, enable_voic
             core.voice.start()
         if enable_daily:
             core.daily.start()
+        if core.shell:
+            async def open_window() -> None:
+                await asyncio.sleep(0.5)  # let uvicorn start listening first
+                await asyncio.to_thread(core.shell.show)
+
+            asyncio.get_running_loop().create_task(open_window())
         yield
         core.daily.stop()
         if core.hotkey:
@@ -372,5 +395,9 @@ def create_app(core: Core | None = None, enable_hotkey: bool = True, enable_voic
             pass
         finally:
             core.hub.clients.discard(ws)
+
+    # The built HUD (npm run build), so the desktop app needs no Node or dev server.
+    if HUD_DIST.is_dir():
+        app.mount("/", StaticFiles(directory=HUD_DIST, html=True), name="hud")
 
     return app

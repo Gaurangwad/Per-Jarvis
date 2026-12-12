@@ -96,6 +96,7 @@ export type HudMessage =
   | { type: "booking.confirm"; proposal: string }
   | { type: "booking.cancel"; proposal: string }
   | { type: "google.auth" }
+  | { type: "window.hide" }
   | { type: "ops.run"; job: "brief" | "summary" }
   | { type: "notify.test" }
   | { type: "settings.update"; patch: DeepPartial<Settings> }
