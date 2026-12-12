@@ -1,7 +1,7 @@
 // Mirrors the event list at the top of core/jarvis/server.py.
 
 export type OrbState = "idle" | "listening" | "thinking" | "speaking";
-export type ThemeName = "arc-reactor" | "mark-42" | "stealth" | "daylight";
+export type ThemeName = "arc-reactor" | "mark-42" | "sandstorm" | "stealth" | "daylight";
 
 export interface Source {
   title: string;

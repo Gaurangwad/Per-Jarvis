@@ -70,6 +70,11 @@ svg { flex: none; }
 .orb-slot { flex: none; }
 .orb canvas { width: 72px; height: 72px; display: block; }
 .orb.dim { opacity: 0.55; }
+/* The maw is a little larger: its teeth need the pixels to read. */
+.orb[data-style="maw"],
+.orb[data-style="maw"] canvas { width: 84px; height: 84px; }
+/* The maw shows "thinking" by churning its teeth, so it needs no spinner arc. */
+.orb[data-style="maw"] .orb-arc { display: none; }
 
 .orb-arc {
   position: absolute;

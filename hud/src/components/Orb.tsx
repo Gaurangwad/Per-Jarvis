@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { OrbState } from "../lib/protocol";
+import { createMaw } from "./orbMaw";
 
 interface Props {
   state: OrbState;
@@ -9,15 +10,19 @@ interface Props {
   visible: boolean;
   dim?: boolean;
   onClick?: () => void;
+  /** look.orb from settings: "maw" (sandworm mouth) or "rings". */
+  variant?: string;
 }
 
-const SIZE = 72;
+const SIZES: Record<string, number> = { rings: 72, maw: 84 };
 // Spring from the motion spec: stiffness 180, damping 18.
 const STIFFNESS = 180;
 const DAMPING = 18;
 
 /** The one always-visible element. Canvas runs only while the HUD is visible. */
-export function Orb({ state, levelRef: externalLevel, visible, dim, onClick }: Props) {
+export function Orb({ state, levelRef: externalLevel, visible, dim, onClick, variant = "maw" }: Props) {
+  const style = variant === "rings" ? "rings" : "maw";
+  const SIZE = SIZES[style];
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stateRef = useRef(state);
   const fallbackLevel = useRef<number | undefined>(undefined);
@@ -32,6 +37,7 @@ export function Orb({ state, levelRef: externalLevel, visible, dim, onClick }: P
     canvas.height = SIZE * dpr;
     const ctx = canvas.getContext("2d")!;
     ctx.scale(dpr, dpr);
+    const maw = style === "maw" ? createMaw(SIZE, dpr) : null;
 
     let raf = 0;
     let last = performance.now();
@@ -39,8 +45,11 @@ export function Orb({ state, levelRef: externalLevel, visible, dim, onClick }: P
     let v = 0;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    const accent = () =>
+    const readAccent = () =>
       getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "cyan";
+    // Re-read every few frames: enough to follow the 200 ms theme crossfade.
+    let col = readAccent();
+    let frames = 0;
 
     const frame = (now: number) => {
       const dt = Math.min((now - last) / 1000, 1 / 30);
@@ -64,8 +73,14 @@ export function Orb({ state, levelRef: externalLevel, visible, dim, onClick }: P
       x += v * dt;
       const lvl = Math.max(0, Math.min(1, x));
 
+      if (++frames % 4 === 0) col = readAccent();
+      if (maw) {
+        maw.draw(ctx, { t, dt, state: s, level: lvl, accent: col, reduced });
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+
       const c = SIZE / 2;
-      const col = accent();
       ctx.clearRect(0, 0, SIZE, SIZE);
 
       // Glow
@@ -110,12 +125,13 @@ export function Orb({ state, levelRef: externalLevel, visible, dim, onClick }: P
       cancelAnimationFrame(raf);
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [visible]);
+  }, [visible, style, SIZE]);
 
   return (
     <button
       className={`orb${dim ? " dim" : ""}`}
       data-state={state}
+      data-style={style}
       onClick={onClick}
       aria-label={`Jarvis is ${state}. Click to toggle the panel.`}
     >

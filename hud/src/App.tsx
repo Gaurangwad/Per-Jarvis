@@ -242,6 +242,7 @@ export default function App() {
         <div className="slot orb-slot">
           <Orb
             state={orb}
+            variant={settings?.look.orb}
             levelRef={levelRef}
             visible
             dim={!isVisible}

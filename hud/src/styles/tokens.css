@@ -38,6 +38,15 @@
   --line: oklch(0.9 0.1 85 / 0.14);
 }
 
+[data-theme="sandstorm"] {
+  --accent: oklch(0.8 0.12 70); /* spice amber */
+  --bg: oklch(0.2 0.03 55 / 0.76); /* dune-brown glass */
+  --text: oklch(0.95 0.02 80);
+  --text-dim: oklch(0.75 0.04 70);
+  --line: oklch(0.9 0.06 70 / 0.13);
+  --glow: 0.45;
+}
+
 [data-theme="stealth"] {
   --accent: oklch(0.97 0 0);
   --bg: oklch(0.2 0 0 / 0.78);

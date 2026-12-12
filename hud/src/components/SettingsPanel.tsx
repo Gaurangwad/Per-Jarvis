@@ -3,8 +3,14 @@ import type { DeepPartial, Settings, ThemeName, Usage } from "../lib/protocol";
 const THEMES: { id: ThemeName; label: string; swatch: string }[] = [
   { id: "arc-reactor", label: "Arc Reactor", swatch: "oklch(0.82 0.13 210)" },
   { id: "mark-42", label: "Mark 42 Gold", swatch: "oklch(0.84 0.14 85)" },
+  { id: "sandstorm", label: "Sandstorm", swatch: "oklch(0.8 0.12 70)" },
   { id: "stealth", label: "Stealth", swatch: "oklch(0.95 0 0)" },
   { id: "daylight", label: "Daylight", swatch: "oklch(0.58 0.15 250)" },
+];
+
+const ORBS = [
+  { id: "maw", label: "Maw" },
+  { id: "rings", label: "Rings" },
 ];
 
 const ACCENTS: { id: string; label: string; voice: string }[] = [
@@ -41,6 +47,20 @@ export function SettingsPanel({ settings, usage, providers, update, clearHistory
           >
             <span className="swatch" style={{ background: t.swatch }} />
             {t.label}
+          </button>
+        ))}
+      </div>
+
+      <h3>Orb</h3>
+      <div className="row">
+        {ORBS.map((o) => (
+          <button
+            key={o.id}
+            className="btn"
+            aria-pressed={(settings.look.orb === "rings" ? "rings" : "maw") === o.id}
+            onClick={() => update({ look: { orb: o.id } })}
+          >
+            {o.label}
           </button>
         ))}
       </div>
