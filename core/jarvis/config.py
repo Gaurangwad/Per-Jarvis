@@ -50,7 +50,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "brain": {
         "providers": ["gemini", "groq", "ollama"],
         "gemini_model": "gemini-flash-latest",
-        "groq_model": "llama-3.3-70b-versatile",
+        "groq_model": "openai/gpt-oss-120b",
         "ollama_model": "llama3.2:3b",
         "history_turns": 20,
         "max_tool_rounds": 5,
