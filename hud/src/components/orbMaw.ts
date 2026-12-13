@@ -42,7 +42,8 @@ const SPEED: Record<OrbState, number> = { idle: 0.05, listening: 0.12, speaking:
 
 export interface MawRenderer {
   /** `since`: seconds since a clap summon began (undefined when there isn't one). */
-  draw(ctx: CanvasRenderingContext2D, o: { t: number; dt: number; state: OrbState; level: number; accent: string; reduced: boolean; since?: number }): void;
+  /** `yawn`: 0..1, how wide a bedtime yawn holds the mouth open. */
+  draw(ctx: CanvasRenderingContext2D, o: { t: number; dt: number; state: OrbState; level: number; accent: string; reduced: boolean; since?: number; yawn?: number }): void;
 }
 
 /** `frost`: snow lies on the upper lip (winter worlds). */
@@ -235,7 +236,7 @@ export function createMaw(size: number, dpr: number, frost = false): MawRenderer
   };
 
   return {
-    draw(ctx, { dt, state, level, accent, reduced, since }) {
+    draw(ctx, { dt, state, level, accent, reduced, since, yawn = 0 }) {
       // Ease the ring speed toward the state's target so a state change never jumps.
       const target = reduced ? 0 : SPEED[state];
       // Breaking the surface: the teeth churn hard, then ease back to the state's pace.
@@ -247,7 +248,7 @@ export function createMaw(size: number, dpr: number, frost = false): MawRenderer
       speed += (target - speed) * (1 - Math.exp(-dt * 3.5));
       glowPhase += dt * (state === "thinking" ? 3.2 : 1.2);
 
-      const open = reduced ? 0.12 : Math.max(level, since === undefined ? 0 : roar(since)); // 0 closed .. 1 wide open
+      const open = reduced ? 0.12 : Math.max(level, yawn, since === undefined ? 0 : roar(since)); // 0 closed .. 1 wide open
       ctx.clearRect(0, 0, size, size);
 
       // Halo in the theme accent.

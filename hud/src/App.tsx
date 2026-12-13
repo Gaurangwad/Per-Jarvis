@@ -3,17 +3,18 @@ import Markdown from "react-markdown";
 import { Cards, SourceChips } from "./components/Cards";
 import { ArrowUpIcon, GearIcon, MicIcon, StopIcon } from "./components/Icons";
 import { Orb } from "./components/Orb";
+import { STAND_EASE, STAND_MS, WormBody } from "./components/WormBody";
 import { rise } from "./components/wormRise";
 import { CREST, ForeDune, Scene, type SceneApi } from "./components/Scene";
 import { WORLDS, focusWorld, resolveWorld } from "./themes/seasons";
 import { Scoreboard } from "./components/Scoreboard";
-import { DOCK_H, DOCK_PAD, DOCK_W, drawDock, framePixels } from "./components/dockFrame";
+import { DOCK_H, DOCK_PAD, DOCK_W, drawDock, framePixels, type DockInfo } from "./components/dockFrame";
 import { liveWorld } from "./themes/live";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { DailySettings } from "./components/DailySettings";
 import { MemoryList } from "./components/MemoryList";
 import { Toasts, useToasts } from "./components/Toasts";
-import type { Card, CoreEvent, CricketMatch, DeepPartial, Focus, WindowMode, Memory, NotifyStatus, OrbState, Settings, Sky, Source, Usage } from "./lib/protocol";
+import type { Card, CoreEvent, CricketMatch, DeepPartial, Focus, WindowMode, Memory, NotifyStatus, OrbState, Settings, Sky, Source, Usage, Wormsign } from "./lib/protocol";
 import { useCore } from "./lib/socket";
 import { hideWindow, inTauri, onShellHide, showWindow } from "./lib/tauri";
 
@@ -52,6 +53,23 @@ const SUGGESTIONS = ["Brief me", "What's next on my calendar?", "Summarise my em
 const MAW = 132;
 const SINK = 40;
 
+/** Bedtime runs from behaviour.bedtime (default 00:30) until 5 AM. "" turns it off. */
+function inBedtime(at: string, d: Date): boolean {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(at.trim());
+  if (!m) return false;
+  const start = Number(m[1]) * 60 + Number(m[2]);
+  const end = 5 * 60;
+  const cur = d.getHours() * 60 + d.getMinutes();
+  return start < end ? cur >= start && cur < end : cur >= start || cur < end;
+}
+
+function bedLine(d: Date, tone: "plain" | "british" | "genz"): string {
+  const t = `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")}`;
+  if (tone === "plain") return `It's ${t}. Time to sleep.`;
+  if (tone === "genz") return `It's ${t}, bestie. Log off. The spice isn't going anywhere.`;
+  return `It's ${t}. The spice can wait. Go to sleep.`;
+}
+
 function greeting() {
   const h = new Date().getHours();
   return h < 5 ? "Working late" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
@@ -73,6 +91,9 @@ export default function App() {
   const [focus, setFocus] = useState<Focus>({ until: null });
   const [cricket, setCricket] = useState<CricketMatch | null>(null);
   const [windowMode, setWindowMode] = useState<WindowMode>("full");
+  const [worm, setWorm] = useState<Wormsign>({ active: false });
+  const [hogLine, setHogLine] = useState<string | null>(null);
+  const hogTimer = useRef(0);
   const [surfacing, setSurfacing] = useState(0);
   const surfacedAt = useRef(0);
   const dockCanvas = useRef<HTMLCanvasElement | null>(null);
@@ -169,6 +190,27 @@ export default function App() {
           setFocus(e.focus ?? { until: null });
           setCricket(e.cricket ?? null);
           setWindowMode(e.window ?? "full");
+          setWorm(e.wormsign ?? { active: false });
+          break;
+        case "wormsign": {
+          const { type: _t, surface: up, ...rest } = e;
+          setWorm(rest);
+          // Ignored too long: the worm surfaces (in the dock, or over the HUD).
+          if (up) {
+            surface();
+            surfacedAt.current = performance.now();
+            setSurfacing((n) => n + 1);
+          }
+          break;
+        }
+        case "hog":
+          // The laptop is running hot: the dock names the culprit for a while.
+          setHogLine(e.text);
+          window.clearTimeout(hogTimer.current);
+          hogTimer.current = window.setTimeout(() => setHogLine(null), 20000);
+          surface();
+          surfacedAt.current = performance.now();
+          setSurfacing((n) => n + 1);
           break;
         case "window":
           setWindowMode(e.mode);
@@ -321,6 +363,26 @@ export default function App() {
   const devWorld = import.meta.env.DEV ? new URLSearchParams(location.search).get("world") : null;
   // Dev only: ?busy pins the thinking state for the scene (wormsign).
   const devBusy = import.meta.env.DEV && new URLSearchParams(location.search).has("busy");
+  // Dev only: ?worm previews an active wormsign, ?bedtime pins bedtime, ?stand pins the standing worm.
+  const devWorm = import.meta.env.DEV && new URLSearchParams(location.search).has("worm");
+  const devBed = import.meta.env.DEV && new URLSearchParams(location.search).has("bedtime");
+  const devStand = import.meta.env.DEV && new URLSearchParams(location.search).has("stand");
+  const wormNow: Wormsign = devWorm
+    ? { active: true, stage: 1, minutes: 64, what: "reels", text: "Wormsign. 64 min of reels. Touch sand?" }
+    : worm;
+  const wormHint = wormNow.active || Boolean(wormNow.pending);
+  // Bedtime: a minute clock, so "It's 1:40" stays true.
+  const [clock, setClock] = useState(() => new Date());
+  useEffect(() => {
+    const t = window.setInterval(() => {
+      const n = new Date();
+      setClock((d) => (d.getMinutes() === n.getMinutes() ? d : n));
+    }, 15000);
+    return () => window.clearInterval(t);
+  }, []);
+  const tone = !settings?.persona.wit ? "plain" : settings.persona.tone === "genz" ? "genz" : "british";
+  const bedtime = devBed || inBedtime(settings?.behaviour.bedtime ?? "00:30", clock);
+  const sleepLine = bedtime ? bedLine(clock, tone) : null;
   const liveSky = devSky ? ({ conditions: devSky } as Sky) : sky;
   const lat = settings?.location.lat ?? 12.97;
   const lon = settings?.location.lon ?? 77.59;
@@ -424,7 +486,8 @@ export default function App() {
 
   const update = (p: DeepPartial<Settings>) => send({ type: "settings.update", patch: p });
   const placeholder =
-    orb === "listening" ? "Listening…" : orb === "speaking" ? "Speaking… (Esc to stop)" : orb === "thinking" ? "Thinking… (Esc to stop)" : "Ask Jarvis";
+    orb === "listening" ? "Listening…" : orb === "speaking" ? "Speaking… (Esc to stop)" : orb === "thinking" ? "Thinking… (Esc to stop)"
+      : wormHint ? "Type \u201cclose please\u201d to send the worm back" : "Ask Jarvis";
   const isVisible = visible !== "false";
   visibleRef.current = visible;
 
@@ -439,8 +502,12 @@ export default function App() {
 
   // The dock's one line: a cricket moment, the score, the focus timer, or what Jarvis is doing.
   const batting = match?.teams.find((t) => t.batting);
-  const dockInfo: { line: string; sub?: string; tone?: "moment" | "live" | "focus" } = moment
+  const dockInfo: DockInfo = moment
     ? { line: moment, tone: "moment" }
+    : hogLine
+      ? { line: hogLine, sub: "Open Jarvis to close it, or leave it", tone: "moment" }
+    : wormNow.active
+      ? { line: wormNow.text ?? "Wormsign.", sub: "Open Jarvis and type \u201cclose please\u201d", tone: "worm" }
     : match && match.state === "in"
       ? {
           line: match.teams.map((t) => `${t.abbr}${t.score ? " " + t.score.replace(" ov)", ")") : ""}`).join(" v "),
@@ -457,7 +524,9 @@ export default function App() {
             ? { line: "Speaking…" }
             : orb === "listening"
               ? { line: "Listening…" }
-              : { line: "Jarvis", sub: `${settings?.behaviour.hotkey ?? "Ctrl+Alt+J"} or clap twice` };
+              : sleepLine
+                ? { line: sleepLine, sub: "Bedtime", tone: "night" }
+                : { line: "Jarvis", sub: `${settings?.behaviour.hotkey ?? "Ctrl+Alt+J"} or clap twice` };
 
   // Draw the dock whenever what it shows changes; animate only while the worm
   // surfaces (2.6 s) or Jarvis listens or thinks. Timers, not animation frames:
@@ -467,6 +536,9 @@ export default function App() {
     const canvas = dockCanvas.current ?? (dockCanvas.current = document.createElement("canvas"));
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const breathing = !reduced && (orb === "listening" || orb === "thinking");
+    // Wormsign: the sand rumbles in bursts (1.6 s of every 4 s), so the dock
+    // isn't streaming frames for as long as the scrolling goes on.
+    const rumbling = !reduced && wormNow.active;
     const began = performance.now();
     let timer = 0;
     const frame = () => {
@@ -474,14 +546,31 @@ export default function App() {
       const p = surfacedAt.current ? (now - surfacedAt.current) / 2600 : 1;
       const surface = !reduced && p < 1 ? p : null;
       const breathe = breathing ? ((now - began) / 1400) % 1 : null;
-      drawDock(canvas, world, dockInfo, { surface, breathe }, window.devicePixelRatio || 1);
+      const cycle = (now - began) % 4000;
+      const rumble = rumbling && cycle < 1600 ? cycle / 1600 : null;
+      drawDock(canvas, world, dockInfo, { surface, breathe, rumble, night: bedtime }, window.devicePixelRatio || 1);
       if (docked && realShell) sendRef.current({ type: "dock.frame", ...framePixels(canvas) });
-      if (surface !== null || breathe !== null) timer = window.setTimeout(frame, surface !== null ? 42 : 90);
+      if (surface !== null || breathe !== null || rumble !== null) timer = window.setTimeout(frame, surface !== null ? 42 : rumble !== null ? 80 : 90);
+      else if (rumbling) timer = window.setTimeout(frame, 4000 - cycle);
     };
     frame();
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [docked, devDock, world, dockInfo.line, dockInfo.sub, dockInfo.tone, orb, surfacing, theme]);
+  }, [docked, devDock, world, dockInfo.line, dockInfo.sub, dockInfo.tone, orb, surfacing, theme, wormNow.active, bedtime]);
+
+  // While Jarvis speaks, the worm rises out of the sand and stands, swaying,
+  // sand pouring off its lip; the composer steps aside for it. Typing brings
+  // the composer straight back. Maw only, and never with reduced motion.
+  const composerRef = useRef<HTMLFormElement>(null);
+  const [standBy, setStandBy] = useState(70);
+  useLayoutEffect(() => {
+    // Rise exactly into the composer's place (its height, the panel gap, the bottom inset).
+    const h = composerRef.current?.offsetHeight;
+    if (h) setStandBy(h + 20);
+  }, [density]);
+  const reducedMotion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches, []);
+  const standing =
+    !reducedMotion && orbStyle === "maw" && visible === "true" && !showSettings && !draft && (orb === "speaking" || devStand);
 
   // A click on open sky or sand (not on words or controls) wakes the world up:
   // walkers cross the dune, or a flier lifts off. Selecting text never counts.
@@ -503,35 +592,46 @@ export default function App() {
       />
     )}
     <div className={`stage${theming ? " theming" : ""}`} onClick={pokeWorld}>
-      <Scene world={world} busy={orb === "thinking" || devBusy} api={sceneApi} paused={windowMode !== "full"} />
+      <Scene world={world} busy={orb === "thinking" || devBusy || wormNow.active} api={sceneApi} paused={windowMode !== "full"} />
+      {/* Bedtime: the desert dims (the words and the maw stay readable). */}
+      <div className="night-dim" data-on={bedtime || undefined} aria-hidden />
       <div
         className="hud"
         data-visible={visible}
         data-via={via}
         data-exit={exit}
         data-orb={orbStyle}
-        style={{ "--crest": `${CREST}px`, "--sink": `${SINK}px`, "--maw": `${orbStyle === "maw" ? MAW : 72}px` } as React.CSSProperties}
+        data-stand={standing || undefined}
+        data-night={bedtime || undefined}
+        style={{ "--crest": `${CREST}px`, "--sink": `${SINK}px`, "--maw": `${orbStyle === "maw" ? MAW : 72}px`, "--stand": `${standBy}px` } as React.CSSProperties}
       >
         <div className="slot orb-slot">
           {/* The burrow clips the worm at the sand line; the sand layer is not clipped. */}
           <div className="burrow">
             <div className="worm" ref={wormRef}>
-              <Orb
-                state={orb}
-                variant={orbStyle}
-                size={orbStyle === "maw" ? MAW : undefined}
-                frost={world.frost}
-                emerge={emerge}
-                levelRef={levelRef}
-                visible
-                dim={!isVisible}
-                onClick={() => {
-                  // The maw is the ear: click it to talk. Esc hides Jarvis.
-                  if (!isVisible) summon("hotkey");
-                  else if (mic && !busy) send({ type: "listen" });
-                  else inputRef.current?.focus();
-                }}
-              />
+              <div className="stand" style={standing ? { transition: `transform ${STAND_MS}ms ${STAND_EASE}` } : undefined}>
+                <div className="sway">
+                  {orbStyle === "maw" && <WormBody width={Math.round(MAW * 0.72)} />}
+                  <Orb
+                    state={orb}
+                    variant={orbStyle}
+                    size={orbStyle === "maw" ? MAW : undefined}
+                    frost={world.frost}
+                    emerge={emerge}
+                    levelRef={levelRef}
+                    yawn={bedtime}
+                    visible
+                    dim={!isVisible}
+                    onClick={() => {
+                      // The maw is the ear: click it to talk, or to stop it talking. Esc hides Jarvis.
+                      if (!isVisible) summon("hotkey");
+                      else if (orb === "speaking") send({ type: "cancel" });
+                      else if (mic && !busy) send({ type: "listen" });
+                      else inputRef.current?.focus();
+                    }}
+                  />
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -591,9 +691,11 @@ export default function App() {
                   <div className="empty">
                     <div className="empty-title">{status === "open" ? `${greeting()}.` : "Waking up…"}</div>
                     <div className="empty-sub">
-                      {status === "open"
-                        ? world.tagline
-                        : "Waiting for the core on 127.0.0.1:8765."}
+                      {status !== "open"
+                        ? "Waiting for the core on 127.0.0.1:8765."
+                        : wormNow.active && wormNow.text
+                          ? wormNow.text
+                          : sleepLine ?? world.tagline}
                     </div>
                     {status === "open" && (
                       <div className="chips">
@@ -645,7 +747,7 @@ export default function App() {
               </div>
             )}
 
-            <form className="composer" onSubmit={submit}>
+            <form className="composer" ref={composerRef} onSubmit={submit}>
               <input
                 className="field"
                 ref={inputRef}

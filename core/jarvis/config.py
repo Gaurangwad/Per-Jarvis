@@ -25,7 +25,8 @@ def data_dir() -> Path:
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     # sarcasm: off | sometimes | often. Only on trivial questions, never when it matters.
-    "persona": {"wit": True, "sarcasm": "sometimes"},
+    # tone: british (dry wit, a dash of Gen Z slang) | genz. Wit off means plain.
+    "persona": {"wit": True, "tone": "british", "sarcasm": "sometimes"},
     "voice": {
         "mode": "text",  # "text" | "vocal"
         "accent": "british",  # british | american | indian | chinese
@@ -87,6 +88,11 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "focus_allow_prep": True,  # meeting prep still comes through during focus
         "dock": True,  # dismissed, Jarvis shrinks to a sand strip at the screen's edge instead of vanishing
         "dock_position": "right",  # left | centre | right, just above the taskbar
+        "hog_watch": True,  # name the app when the laptop runs hot or memory fills (ops/hogs.py)
+        "hog_spoken": True,  # and say it once, out loud (never during focus)
+        "wormsign": True,  # the dock rumbles after an hour of reels/Shorts/YouTube in work hours
+        "doomscroll_minutes": 60,
+        "bedtime": "00:30",  # from here until 5 AM the maw yawns and the desert dims ("" = off)
     },
     "cricket": {
         "enabled": True,  # live scores when the team below is playing

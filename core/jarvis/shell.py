@@ -77,6 +77,7 @@ class Shell:
         self.ducked = False  # the dock stepped aside for a fullscreen app
         self.dock = None  # NativeDock (dock.py), set up by the app in desktop mode
         self.dock_position = "right"
+        self.insist = False  # wormsign: the dock stays up even over fullscreen
         if self.ok:
             self.user32 = ctypes.WinDLL("user32", use_last_error=True)
             self.user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
@@ -290,7 +291,7 @@ class Shell:
         games and presentations, and comes back after."""
         if not self.ok or not self.dock or self.mode != "dock":
             return
-        busy = self._fullscreen_busy()
+        busy = self._fullscreen_busy() and not self.insist
         if busy and not self.ducked:
             log.info("a fullscreen app is up: the dock steps aside")
             self.dock.hide()

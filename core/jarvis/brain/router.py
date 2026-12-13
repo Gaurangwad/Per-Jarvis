@@ -133,6 +133,8 @@ class Brain:
         self.tools = {t.name: t for t in tools}
         self.providers_factory = providers_factory
         self.cache = AnswerCache()
+        # What's viral right now (ops/memes.py); the persona may quote one.
+        self.memes: Callable[[], list[dict[str, str]]] | None = None
 
     def _memories_for(self, question: str) -> list[str]:
         from ..memory import relevant
@@ -158,7 +160,8 @@ class Brain:
             return text
 
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": system_prompt(settings, memories=self._memories_for(question))},
+            {"role": "system", "content": system_prompt(
+                settings, memories=self._memories_for(question), memes=self.memes() if self.memes else None)},
             *history,
             {"role": "user", "content": question},
         ]
@@ -207,6 +210,19 @@ class Brain:
         if [p.name for p in providers] == ["ollama"]:
             raise AllProvidersFailed("No cloud brain is set up and Ollama isn't running. " + SETUP_HINT)
         raise AllProvidersFailed("Every brain failed (" + "; ".join(errors) + "). Try again shortly.")
+
+    async def complete(self, prompt: str) -> str | None:
+        """One plain, non-streamed answer (background jobs). None if every brain failed."""
+        settings = self.settings_getter()
+        for provider in self.providers_factory(settings):
+            try:
+                self.store.count_request(provider.name)
+                r = await provider.client.chat.completions.create(
+                    model=provider.model, messages=[{"role": "user", "content": prompt}])
+                return r.choices[0].message.content or ""
+            except FALLBACK_ERRORS as exc:
+                log.warning("%s failed: %s", provider.name, exc)
+        return None
 
     def _remember(self, question: str, answer: str) -> None:
         self.store.add_message("user", question)

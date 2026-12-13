@@ -43,6 +43,13 @@ def match_command(text: str) -> CommandResult | None:
         return CommandResult("Wit on. I'll keep it to the moments that can take it.", {"persona": {"wit": True}})
     if t in {"wit off", "be serious", "no jokes"}:
         return CommandResult("Understood. Plain and brief.", {"persona": {"wit": False}})
+    if t in {"gen z mode", "genz mode", "be gen z", "be genz", "talk gen z", "talk genz", "gen z on", "genz on",
+             "talk like gen z", "talk like a gen z", "gen z voice"}:
+        return CommandResult("Bet. Gen Z mode on, no cap. Still giving you real answers though.",
+                             {"persona": {"wit": True, "tone": "genz"}})
+    if t in {"british mode", "be british", "talk normal", "talk normally", "gen z off", "genz off",
+             "british wit", "back to british"}:
+        return CommandResult("Very good. Back to the British register.", {"persona": {"wit": True, "tone": "british"}})
     if t in {"be sarcastic", "more sarcasm", "sarcasm on", "roast me"}:
         return CommandResult(
             "Very well. I'll be insufferable, but only about things that don't matter.",

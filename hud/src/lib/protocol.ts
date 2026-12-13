@@ -29,7 +29,8 @@ export type Card = { kind: "weather"; data: WeatherData } | { kind: string; data
 
 export interface Settings {
   /** birthday: "MM-DD", for the birthday world. */
-  persona: { wit: boolean; sarcasm?: "off" | "sometimes" | "often"; birthday?: string };
+  /** tone: "british" (dry wit, a dash of Gen Z slang) or "genz". */
+  persona: { wit: boolean; tone?: "british" | "genz"; sarcasm?: "off" | "sometimes" | "often"; birthday?: string };
   voice: { mode: "text" | "vocal"; accent: string; voice: string; speed: number };
   brain: { providers: string[]; [k: string]: unknown };
   location: { label: string; lat: number; lon: number; timezone: string };
@@ -46,6 +47,12 @@ export interface Settings {
     dock_position?: "left" | "centre" | "right";
     focus_minutes?: number;
     focus_allow_prep?: boolean;
+    hog_watch?: boolean;
+    hog_spoken?: boolean;
+    wormsign?: boolean;
+    doomscroll_minutes?: number;
+    /** "HH:MM" after midnight: the maw yawns and the desert dims until 5 AM ("" = off). */
+    bedtime?: string;
     [k: string]: unknown;
   };
   cricket?: { enabled: boolean; team: string; star: string; spoken: boolean };
@@ -72,6 +79,29 @@ export type Usage = Record<string, number>;
 
 /** Real conditions at the user's location (core/jarvis/ops/sky.py). */
 export type WindowMode = "full" | "dock" | "hidden";
+
+/** Doomscrolling in work hours (core/jarvis/ops/wormsign.py). */
+export interface Wormsign {
+  active: boolean;
+  /** Rumbled this session and not sent back yet: keep the "close please" hint. */
+  pending?: boolean;
+  stage?: number;
+  minutes?: number;
+  what?: string;
+  text?: string;
+}
+
+export interface HogData {
+  text: string;
+  app: string;
+  reason: "cpu" | "mem";
+  offer: string | null;
+  cpu: number;
+  mem: string;
+  mem_pct: number;
+  tabs: number | null;
+  cpu_total?: number;
+}
 
 export type CricketEventKind = "wicket" | "star_in" | "star_50" | "star_100" | "result";
 export interface CricketTeam {
@@ -126,6 +156,7 @@ export type CoreEvent =
       sky?: Sky | null;
       focus?: Focus;
       cricket?: CricketMatch | null;
+      wormsign?: Wormsign;
       window?: WindowMode;
     }
   | ({ type: "sky" } & Sky)
@@ -133,6 +164,8 @@ export type CoreEvent =
   | { type: "cricket"; match: CricketMatch | null }
   | { type: "cricket.event"; kind: CricketEventKind; text: string; match: string }
   | { type: "window"; mode: WindowMode }
+  | { type: "hog"; text: string }
+  | ({ type: "wormsign"; surface?: boolean } & Wormsign)
   | { type: "memories"; items: Memory[] }
   | { type: "summon"; via: "hotkey" | "clap" | "api" | "dock" }
   | { type: "state"; value: OrbState }
@@ -161,6 +194,8 @@ export type HudMessage =
   | { type: "booking.choose"; proposal: string; index: number }
   | { type: "booking.confirm"; proposal: string }
   | { type: "booking.cancel"; proposal: string }
+  | { type: "hog.close"; offer: string }
+  | { type: "hog.dismiss"; offer: string }
   | { type: "google.auth" }
   /** refocus: false when the user already moved to another app (don't pull them back). */
   | { type: "window.hide"; refocus?: boolean }

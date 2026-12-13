@@ -18,6 +18,19 @@ interface Props {
   size?: number;
   /** Snow on the maw's lip (winter worlds). */
   frost?: boolean;
+  /** Bedtime: the idle maw yawns now and then. */
+  yawn?: boolean;
+}
+
+/** A yawn every 14 s: opens slow (1.2 s), holds, closes (1.1 s). 0..0.85 open. */
+const YAWN_EVERY = 14;
+function yawnAt(t: number): number {
+  const s = t % YAWN_EVERY;
+  const ease = (x: number) => (x < 0.5 ? 2 * x * x : 1 - (-2 * x + 2) ** 2 / 2);
+  if (s < 1.2) return 0.85 * ease(s / 1.2);
+  if (s < 1.8) return 0.85;
+  if (s < 2.9) return 0.85 * (1 - ease((s - 1.8) / 1.1));
+  return 0;
 }
 
 const SIZES: Record<string, number> = { rings: 72, maw: 84 };
@@ -26,7 +39,7 @@ const STIFFNESS = 180;
 const DAMPING = 18;
 
 /** The one always-visible element. Canvas runs only while the HUD is visible. */
-export function Orb({ state, levelRef: externalLevel, visible, dim, onClick, variant = "maw", emerge = 0, size, frost = false }: Props) {
+export function Orb({ state, levelRef: externalLevel, visible, dim, onClick, variant = "maw", emerge = 0, size, frost = false, yawn = false }: Props) {
   const style = variant === "rings" ? "rings" : "maw";
   const SIZE = size ?? SIZES[style];
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -34,6 +47,12 @@ export function Orb({ state, levelRef: externalLevel, visible, dim, onClick, var
   const fallbackLevel = useRef<number | undefined>(undefined);
   const levelRef = externalLevel ?? fallbackLevel;
   stateRef.current = state;
+  const yawnRef = useRef(yawn);
+  yawnRef.current = yawn;
+  const yawnFrom = useRef(0);
+  useEffect(() => {
+    if (yawn) yawnFrom.current = performance.now() / 1000 - (YAWN_EVERY - 2); // first yawn in 2 s
+  }, [yawn]);
   const emergeAt = useRef<number | null>(null);
   useEffect(() => {
     if (emerge) emergeAt.current = performance.now();
@@ -87,7 +106,8 @@ export function Orb({ state, levelRef: externalLevel, visible, dim, onClick, var
       if (maw) {
         const since = emergeAt.current === null ? undefined : (now - emergeAt.current) / 1000;
         if (since !== undefined && since > 3) emergeAt.current = null;
-        maw.draw(ctx, { t, dt, state: s, level: lvl, accent: col, reduced, since });
+        const gape = yawnRef.current && s === "idle" && !reduced ? yawnAt(t - yawnFrom.current) : 0;
+        maw.draw(ctx, { t, dt, state: s, level: lvl, accent: col, reduced, since, yawn: gape });
         raf = requestAnimationFrame(frame);
         return;
       }

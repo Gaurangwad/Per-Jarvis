@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
-import type { Card, HudMessage, Source, WeatherData } from "../lib/protocol";
+import type { Card, HogData, HudMessage, Source, WeatherData } from "../lib/protocol";
 import { openExternal } from "../lib/tauri";
-import { CalendarIcon, DrawnCheck, KeyIcon, LinkIcon, MailIcon, SunIcon, VideoIcon } from "./Icons";
+import { CalendarIcon, ChipIcon, DrawnCheck, KeyIcon, LinkIcon, MailIcon, SunIcon, VideoIcon } from "./Icons";
 import { BriefCard, SummaryCard } from "./OpsCards";
 
 type Act = (msg: HudMessage) => void;
@@ -294,6 +294,55 @@ function InviteCard({ data, act }: { data: { proposal: string; title: string; pe
   );
 }
 
+/** The laptop ran hot or memory filled: who did it, and (only if you say so) close it. */
+function HogCard({ data, act }: { data: HogData; act: Act }) {
+  const [state, setState] = useState<"ready" | "closing" | "left">("ready");
+  const pct = Math.max(0, Math.min(100, data.mem_pct));
+  return (
+    <div className="card hog" data-state={state}>
+      <CardHead
+        icon={<ChipIcon />}
+        label="Laptop check"
+        note={data.cpu_total !== undefined ? `CPU ${data.cpu_total}% · RAM ${data.mem_pct}%` : `RAM ${data.mem_pct}%`}
+      />
+      <div className="title">{data.app}</div>
+      <div className="hog-stats mono">
+        <span>{data.mem}</span>
+        {data.cpu > 0 && <span>{data.cpu}% CPU</span>}
+        {data.tabs && data.tabs > 1 ? <span>{data.tabs} tabs</span> : null}
+      </div>
+      <div className="hog-meter" aria-label={`Memory ${pct}% used`}>
+        <span style={{ transform: `scaleX(${pct / 100})` }} data-high={pct >= 90 || undefined} />
+      </div>
+      <div className="sub">{data.text}</div>
+      {data.offer && (
+        <div className="actions">
+          <button
+            className="btn primary"
+            disabled={state !== "ready"}
+            onClick={() => {
+              setState("closing");
+              act({ type: "hog.close", offer: data.offer! });
+            }}
+          >
+            <span key={state} className="swap">{state === "closing" ? "Closing…" : `Close ${data.app}`}</span>
+          </button>
+          <button
+            className="btn"
+            disabled={state !== "ready"}
+            onClick={() => {
+              setState("left");
+              act({ type: "hog.dismiss", offer: data.offer! });
+            }}
+          >
+            Leave it
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function BookedCard({ data }: { data: { title: string; label: string; person: string; link?: string; html_link?: string } }) {
   const [day, time] = splitLabel(data.label);
   return (
@@ -381,6 +430,7 @@ export function Cards({ cards, act }: { cards: Card[]; act: Act }) {
           case "brief": return <BriefCard key={i} data={d} act={act} />;
           case "summary": return <SummaryCard key={i} data={d} />;
           case "prep": return <PrepCard key={i} d={d as unknown as Prep} />;
+          case "hog": return <HogCard key={i} data={d} act={act} />;
           default: return null;
         }
       })}

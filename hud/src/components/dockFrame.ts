@@ -18,7 +18,7 @@ export const DOCK_PAD = 6; // room for the soft shadow (dock.py knows it too)
 export interface DockInfo {
   line: string;
   sub?: string;
-  tone?: "moment" | "live" | "focus";
+  tone?: "moment" | "live" | "focus" | "worm" | "night";
 }
 
 export interface DockMotion {
@@ -26,6 +26,10 @@ export interface DockMotion {
   surface: number | null;
   /** Listening or thinking: 0..1 through a breath, or null. */
   breathe: number | null;
+  /** Wormsign: 0..1 through a burst of rumbling, or null. */
+  rumble?: number | null;
+  /** Bedtime: the strip dims. */
+  night?: boolean;
 }
 
 /** The surfacing curve: up fast, a small twist, hold, sink back (px above rest). */
@@ -104,8 +108,23 @@ export function drawDock(canvas: HTMLCanvasElement, world: World, info: DockInfo
 
   // The maw, half sunk in the sand at the left end; it surfaces on a cricket moment.
   const lift = motion.surface !== null ? riseAt(motion.surface) : 0;
-  const mx = 28;
-  const my = 40 - lift;
+  const rum = motion.rumble ?? null;
+  // Wormsign: the maw trembles, and ripples run out across the sand from it.
+  const shake = rum !== null ? Math.sin(rum * Math.PI) : 0;
+  const mx = 28 + shake * 1.4 * Math.sin(rum !== null ? rum * 70 : 0);
+  const my = 40 - lift - shake * 1.5 * Math.abs(Math.sin(rum !== null ? rum * 53 : 0));
+  if (rum !== null) {
+    ctx.strokeStyle = world.crest;
+    ctx.lineWidth = 1.2;
+    for (const off of [0, 0.4]) {
+      const q = (rum + off) % 1;
+      ctx.globalAlpha = 0.75 * (1 - q);
+      ctx.beginPath();
+      ctx.ellipse(28, 40, 16 + 46 * q, 2.5 + 3 * q, 0, Math.PI, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
   const maw = ctx.createRadialGradient(mx, my, 0, mx, my, 14);
   maw.addColorStop(0, "#050302");
   maw.addColorStop(0.34, "#050302");
@@ -135,6 +154,12 @@ export function drawDock(canvas: HTMLCanvasElement, world: World, info: DockInfo
   ctx.lineTo(0, 44);
   ctx.fill();
 
+  // Bedtime: the little desert dims too.
+  if (motion.night) {
+    ctx.fillStyle = "rgba(6,8,22,0.42)";
+    ctx.fillRect(0, 0, DOCK_W, DOCK_H);
+  }
+
   // A glass scrim under the words, so they read on a bright noon sky too.
   const scrim = ctx.createLinearGradient(40, 0, DOCK_W, 0);
   scrim.addColorStop(0, "rgba(8,6,4,0)");
@@ -151,7 +176,8 @@ export function drawDock(canvas: HTMLCanvasElement, world: World, info: DockInfo
   ctx.shadowBlur = 6;
   const mono = info.tone === "live";
   ctx.font = `${mono ? 500 : 600} 12.5px ${mono ? css.getPropertyValue("--font-mono") || "monospace" : font}`;
-  ctx.fillStyle = info.tone === "moment" ? "oklch(0.9 0.13 80)" : text;
+  ctx.fillStyle =
+    info.tone === "moment" ? "oklch(0.9 0.13 80)" : info.tone === "worm" ? "oklch(0.8 0.15 48)" : info.tone === "night" ? "oklch(0.86 0.05 260)" : text;
   ctx.fillText(fit(ctx, info.line, maxW), left, info.sub ? 16 : 22);
   if (info.sub) {
     ctx.font = `400 10.5px ${font}`;

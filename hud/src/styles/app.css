@@ -902,3 +902,106 @@ kbd {
 /* ---------- Dev only: the dock's picture (the real one is a native window) ---------- */
 
 .dock-preview { position: fixed; top: 0; left: 0; z-index: 100; }
+
+/* ---------- The worm stands while Jarvis speaks (maw only; see WormBody.tsx) ---------- */
+
+/* Rise: a spring set inline by App (690 ms). Sink: back down the same path, faster. */
+.stand { transition: transform 420ms var(--ease-out); }
+.hud[data-stand] .stand { transform: translateY(calc(-1 * var(--stand))); }
+/* The sway pivots far below, at the column's buried base. */
+.sway { position: relative; transform-origin: 50% 260%; }
+.hud[data-stand] .sway { animation: worm-sway 3.6s 700ms infinite; }
+@keyframes worm-sway {
+  0% { transform: rotate(0deg); animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
+  25% { transform: rotate(1.2deg); animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0); }
+  50% { transform: rotate(0deg); animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
+  75% { transform: rotate(-1.2deg); animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0); }
+  100% { transform: rotate(0deg); }
+}
+/* The column starts behind the maw's middle; the burrow hides it below the sand. */
+.worm-body { position: absolute; left: 50%; top: 38%; pointer-events: none; }
+.worm-body svg { display: block; }
+/* Sand pours off the lip and down the flanks while it stands. */
+.worm-pour {
+  position: absolute;
+  top: 14%;
+  width: 8px;
+  height: 70%;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 300ms var(--ease-out);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 12%, #000 55%, transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 12%, #000 55%, transparent);
+}
+.worm-pour.left { left: -13px; }
+.worm-pour.right { right: -13px; }
+.worm-pour::before {
+  content: "";
+  position: absolute;
+  inset: -40px 0 0;
+  background-image:
+    radial-gradient(circle at 30% 20%, rgb(226, 190, 138) 0 0.8px, transparent 1.3px),
+    radial-gradient(circle at 65% 55%, rgb(196, 152, 100) 0 0.7px, transparent 1.2px),
+    radial-gradient(circle at 45% 85%, rgb(170, 128, 84) 0 0.6px, transparent 1.1px),
+    linear-gradient(to right, transparent 20%, rgb(214 176 124 / 0.16), transparent 80%);
+  background-size: 8px 10px, 8px 10px, 8px 10px, 100% 100%;
+  animation: worm-pour 0.7s linear infinite paused;
+}
+.worm-pour.right::before { animation-duration: 0.82s; }
+@keyframes worm-pour { to { transform: translateY(40px); } } /* 4 tiles of 10 px: a seamless loop */
+.hud[data-stand] .worm-pour { opacity: 0.8; transition-delay: 250ms; }
+.hud[data-stand] .worm-pour::before { animation-play-state: running; }
+
+/* The composer steps aside for the standing worm and comes back as it sinks
+   (or the moment you type: a draft keeps the worm down). */
+.composer { transition: border-color 150ms ease, box-shadow 150ms ease, opacity 200ms var(--ease-out) 120ms, transform 200ms var(--ease-out) 120ms; }
+.hud[data-stand] .composer {
+  opacity: 0;
+  transform: translateY(8px) scale(0.98);
+  pointer-events: none;
+  transition: border-color 150ms ease, box-shadow 150ms ease, opacity 140ms var(--ease-out), transform 140ms var(--ease-out);
+}
+/* Clicks in the composer's old place reach the maw (click it to stop it talking). */
+.hud[data-stand] .panel { pointer-events: none; }
+.hud[data-stand] .panel > .scroll { pointer-events: auto; }
+
+/* ---------- Bedtime: the desert dims (the maw and the words stay readable) ---------- */
+
+.night-dim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(120% 90% at 50% 100%, oklch(0.12 0.03 265 / 0.35), oklch(0.08 0.03 265 / 0.6));
+  opacity: 0;
+  transition: opacity 3s ease;
+}
+.night-dim[data-on] { opacity: 1; }
+/* The foreground dune is in the HUD layer, above the dim: dim it the same way. */
+.hud[data-night] .foredune { filter: brightness(0.62) saturate(0.8); }
+.foredune { transition: filter 3s ease; }
+
+/* ---------- Laptop check card ---------- */
+
+.card.hog .hog-stats { display: flex; gap: 12px; color: var(--text-dim); font-size: 12px; }
+.card.hog .hog-meter {
+  height: 4px;
+  border-radius: 999px;
+  background: oklch(from var(--text) l c h / 0.12);
+  overflow: hidden;
+}
+.card.hog .hog-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: 0 50%;
+  transition: transform 400ms var(--ease-out);
+}
+.card.hog .hog-meter > span[data-high] { background: oklch(0.72 0.17 40); }
+.card.hog[data-state="left"] .actions { opacity: 0.5; }
+
+@media (prefers-reduced-motion: reduce) {
+  .hud[data-stand] .stand { transform: none; }
+  .hud[data-stand] .sway { animation: none; }
+  .worm-pour::before { animation: none; }
+  .night-dim, .foredune { transition: opacity 600ms ease, filter 600ms ease; }
+}

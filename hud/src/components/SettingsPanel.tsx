@@ -90,9 +90,20 @@ export function SettingsPanel({ settings, usage, providers, update, clearHistory
         <button
           className="btn"
           aria-pressed={settings.persona.wit}
-          onClick={() => update({ persona: { wit: !settings.persona.wit } })}
+          onClick={() => {
+            // British → Gen Z → off → British
+            const now = !settings.persona.wit ? "off" : settings.persona.tone === "genz" ? "genz" : "british";
+            update(
+              now === "british"
+                ? { persona: { wit: true, tone: "genz" } }
+                : now === "genz"
+                  ? { persona: { wit: false } }
+                  : { persona: { wit: true, tone: "british" } },
+            );
+          }}
+          title="How Jarvis talks: dry British wit (with the odd bit of slang), full Gen Z, or plain"
         >
-          British wit: {settings.persona.wit ? "on" : "off"}
+          Wit: {!settings.persona.wit ? "off" : settings.persona.tone === "genz" ? "Gen Z" : "British"}
         </button>
         <button
           className="btn"
@@ -152,6 +163,30 @@ export function SettingsPanel({ settings, usage, providers, update, clearHistory
           title="A small strip above the taskbar while Jarvis rests"
         >
           Dock: {settings.behaviour.dock === false ? "off" : (settings.behaviour.dock_position ?? "right")}
+        </button>
+        <button
+          className="btn"
+          aria-pressed={settings.behaviour.hog_watch !== false}
+          onClick={() => update({ behaviour: { hog_watch: settings.behaviour.hog_watch === false } })}
+          title="Name the app when the laptop runs hot or memory fills, and offer to close it"
+        >
+          Hog watch: {settings.behaviour.hog_watch !== false ? "on" : "off"}
+        </button>
+        <button
+          className="btn"
+          aria-pressed={settings.behaviour.wormsign !== false}
+          onClick={() => update({ behaviour: { wormsign: settings.behaviour.wormsign === false } })}
+          title={`The dock rumbles after ${settings.behaviour.doomscroll_minutes ?? 60} min of reels, Shorts or YouTube in work hours`}
+        >
+          Wormsign: {settings.behaviour.wormsign !== false ? "on" : "off"}
+        </button>
+        <button
+          className="btn"
+          aria-pressed={(settings.behaviour.bedtime ?? "00:30") !== ""}
+          onClick={() => update({ behaviour: { bedtime: (settings.behaviour.bedtime ?? "00:30") !== "" ? "" : "00:30" } })}
+          title="After 12:30 AM the maw yawns and the desert dims"
+        >
+          Bedtime worm: {(settings.behaviour.bedtime ?? "00:30") !== "" ? "on" : "off"}
         </button>
         {settings.cricket && (
           <button

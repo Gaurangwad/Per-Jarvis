@@ -33,8 +33,18 @@ Q (the weather tool says 0% rain): will it rain today
 A: No. Zero percent all day; the umbrella keeps its unbroken record of never leaving the house."""
 
 
+GENZ = """Your voice is Gen Z: you talk like a sharp, funny friend who is extremely online. Slang comes naturally (bestie, lock in, no cap, lowkey, highkey, it's giving, cooked, ate, aura, delulu, crash out, touch grass, we're so back, real, fr) but it never gets in the way: the answer is still clear, correct and first. One or two bits of slang per answer, not every sentence; never cringe-stack them. Lowercase energy is fine, but keep proper sentences. Still no emoji. Example register: "Bestie, your 3pm is in 10. Lock in." "No cap, your inbox is clean." """
+
+SLANG_DASH = """Now and then (roughly one answer in four, only on light questions) you let a single piece of Gen Z slang slip in, deadpan, the way a very proper butler would who picked it up ironically ("That is, as they say, cooked.")."""
+
+# How often a light answer is even offered the meme list (the model still decides).
+MEME_ODDS = {"british": 0.3, "genz": 0.6}
+MEMES = """What's viral right now (the user is into brainrot and weird memes). On a light question you may reference at most one, and only if it lands naturally and specifically; most answers use none. Never explain the meme. Never on anything serious, stressful or about work going badly.
+"""
+
+
 def system_prompt(settings: dict[str, Any], rng: random.Random | None = None,
-                  memories: list[str] | None = None) -> str:
+                  memories: list[str] | None = None, memes: list[dict[str, str]] | None = None) -> str:
     loc = settings["location"]
     tz = ZoneInfo(loc.get("timezone", "Asia/Kolkata"))
     now = datetime.now(tz)
@@ -42,14 +52,23 @@ def system_prompt(settings: dict[str, Any], rng: random.Random | None = None,
     sarcasm = settings["persona"].get("sarcasm", "sometimes")
     vocal = settings["voice"].get("mode") == "vocal"
 
-    persona = (
-        "You have a dry, understated British wit: an occasional playful one-liner is welcome, "
-        "but never at the expense of a clear answer."
-        if wit
-        else "Be plain, warm and brief. No jokes."
-    )
-    if wit and (rng or random).random() < SARCASM_ODDS.get(sarcasm, 0.0):
+    tone = "genz" if settings["persona"].get("tone") == "genz" else "british"
+    roll = (rng or random).random
+    if not wit:
+        persona = "Be plain, warm and brief. No jokes."
+    elif tone == "genz":
+        persona = GENZ
+    else:
+        persona = (
+            "You have a dry, understated British wit: an occasional playful one-liner is welcome, "
+            "but never at the expense of a clear answer.\n" + SLANG_DASH
+        )
+    if wit and roll() < SARCASM_ODDS.get(sarcasm, 0.0):
         persona += "\n\n" + SARCASM
+        if tone == "genz":
+            persona += "\nIn your voice the same rules hold; the deadpan just comes in Gen Z (\"you could also sleep, which is free and has better reviews\")."
+    if wit and memes and roll() < MEME_ODDS[tone]:
+        persona += "\n\n" + MEMES + "\n".join(f"- {m['term']}: {m['meaning']}" for m in memes[:16])
     length = (
         "Voice mode is on: every answer is spoken aloud. Keep it to 2-4 short sentences, no "
         "markdown, no lists, no URLs. If there is more worth saying, end with 'Want more detail?'"

@@ -23,17 +23,20 @@ Core -> HUD events
   focus      {until, minutes}        focus mode on (until set) or off
   cricket    {match}                 the followed team's live / today's match, or null
   cricket.event {kind, text, match}  wicket | star_in | star_50 | star_100 | result
+  hog        {text}                  the laptop ran hot / memory filled: a short line for the dock
+  wormsign   {active, pending?, stage?, minutes?, what?, text?, surface?}  doomscrolling in work hours
 
 HUD -> core
   ask {text} | cancel | listen | voice.sample | settings.update {patch} | history.clear | ping
   window.hide {refocus} | window.show (dock clicked) | window.away (dock closed)
   dock.frame {w, h, rgba}            the dock's picture (base64 RGBA), drawn by the HUD (dock.py)
   booking.choose {proposal, index} | booking.confirm {proposal} | booking.cancel {proposal}
+  hog.close {offer} | hog.dismiss {offer}   the hog card's buttons (same as saying "close it" / "leave it")
   google.auth                       run the Google sign-in in the browser
   ops.run {job: brief | summary}    run a daily job now, phone push included
   notify.test                       send a test push to the phone
 
-Card kinds: weather, meetings, digest, email, slots, invite, booked, draft, google_auth, brief, summary
+Card kinds: weather, meetings, digest, email, slots, invite, booked, draft, google_auth, brief, summary, hog
 """
 
 from __future__ import annotations
@@ -60,6 +63,9 @@ from .hotkey import GlobalHotkey
 from .mail.intents import match_booking, match_mail
 from .ops.daily import DailyRunner
 from .ops.focus import Focus, match_focus
+from .ops.hogs import HogWatch, match_hog
+from .ops.memes import Memes
+from .ops.wormsign import CLOSE_PLEASE, Wormsign
 from .ops.sky import SkyWatcher
 from .ops.cricket import CricketWatcher
 from .ops.intents import match_ops
@@ -122,8 +128,12 @@ class Core:
         self.notifier.muted = self._push_muted
         self.sky = SkyWatcher(self)
         self.cricket = CricketWatcher(self)
+        self.hogs = HogWatch(self)
+        self.wormsign = Wormsign(self)
+        self.memes = Memes(self)
         tools = default_tools(self.settings.get) + google_tools(self) + memory_tools(self)
         self.brain = Brain(self.settings.get, self.store, tools, providers_factory=providers_factory)
+        self.brain.memes = self.memes.current
         self.current: asyncio.Task | None = None
         self.hotkey: GlobalHotkey | None = None
         self.voice = None  # VoiceEngine, started by the app lifespan when enabled
@@ -144,6 +154,7 @@ class Core:
             "sky": self.sky.latest,
             "focus": self.focus.state(),
             "cricket": self.cricket.latest,
+            "wormsign": self.wormsign.latest,
             "window": self.shell.mode if self.shell else "full",
         }
 
@@ -188,7 +199,10 @@ class Core:
         elif kind == "window.show":
             await self.summon("dock")
         elif kind == "window.away":
-            if self.shell:
+            if self.wormsign.active():
+                # The worm won't be shooed with a click: open Jarvis, where "close please" works.
+                await self.summon("dock")
+            elif self.shell:
                 await asyncio.to_thread(self.shell.away)
                 await self.hub.broadcast({"type": "window", "mode": self.shell.mode})
         elif kind == "dock.frame":
@@ -222,6 +236,9 @@ class Core:
                     # Dock switched off or moved while showing: follow it.
                     await asyncio.to_thread(self.shell.hide, False, self._dock_position())
                     await self.hub.broadcast({"type": "window", "mode": self.shell.mode})
+        elif kind in ("hog.close", "hog.dismiss"):
+            # A click is user input: same path as saying it.
+            await self.start_ask("close it" if kind == "hog.close" else "leave it")
         elif kind in ("booking.choose", "booking.confirm", "booking.cancel"):
             # A click is user input, so it goes through the same local path as typing it.
             proposal = msg.get("proposal")
@@ -256,7 +273,11 @@ class Core:
         emit = self.hub.broadcast
         await emit({"type": "ask", "id": ask_id, "text": text})
 
-        focus = match_focus(_norm(text))
+        t = _norm(text)
+        if await self._laptop(t, ask_id):
+            return
+
+        focus = match_focus(t)
         if focus:
             if focus.kind == "start":
                 reply = await self.focus.start(focus.minutes)
@@ -299,6 +320,37 @@ class Core:
                 await emit({"type": "state", "value": "idle"})
             await emit({"type": "usage", "usage": self.store.usage_today()})
 
+
+    async def _laptop(self, t: str, ask_id: str) -> bool:
+        """The worm's "close please", and the hog watch's "close it" / "what's eating my laptop"."""
+        emit = self.hub.broadcast
+        card = None
+        if t in CLOSE_PLEASE and (self.wormsign.active() or self.wormsign.stage or not self.hogs.pending()):
+            reply = await self.wormsign.close_please()
+        else:
+            hog = match_hog(t, self.hogs.pending())
+            if not hog:
+                return False
+            if hog == "report":
+                await emit({"type": "state", "value": "thinking"})
+                try:
+                    reply, card = await self.hogs.report()
+                finally:
+                    await emit({"type": "state", "value": "idle"})
+            elif hog == "close":
+                await emit({"type": "state", "value": "thinking"})
+                try:
+                    reply = await self.hogs.close()
+                finally:
+                    await emit({"type": "state", "value": "idle"})
+            else:
+                reply = self.hogs.leave()
+        if card:
+            await emit({"type": "card", "id": ask_id, **card})
+        vocal = self.settings.get()["voice"].get("mode") == "vocal"
+        await emit({"type": "token", "id": ask_id, "text": reply if (vocal or not card) else ""})
+        await emit({"type": "done", "id": ask_id, "provider": "local"})
+        return True
 
     async def _local(self, text: str, ask_id: str) -> bool:
         """Mail (kept off the cloud brain) and booking replies (only the user can confirm)."""
@@ -429,6 +481,9 @@ def create_app(core: Core | None = None, enable_hotkey: bool = True, enable_voic
             core.daily.start()
             core.sky.start()
             core.cricket.start()
+            core.hogs.start()
+            core.wormsign.start()
+            core.memes.start()
         core.focus.resume()
         if core.shell and core.shell.ok:
             from .dock import NativeDock
@@ -467,6 +522,9 @@ def create_app(core: Core | None = None, enable_hotkey: bool = True, enable_voic
         core.daily.stop()
         core.sky.stop()
         core.cricket.stop()
+        core.hogs.stop()
+        core.wormsign.stop()
+        core.memes.stop()
         if core.updates:
             core.updates.stop()
         if core.hotkey:

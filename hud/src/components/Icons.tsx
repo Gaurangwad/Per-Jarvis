@@ -87,3 +87,11 @@ export const DrawnCheck = () => (
     <path className="tick" d="M8.75 14.5 12.5 18l7-8" pathLength={1} />
   </svg>
 );
+
+/** A processor chip: the laptop check (heat and hog watch). */
+export const ChipIcon = () => (
+  <svg {...base}>
+    <rect x="4" y="4" width="8" height="8" rx="1.5" />
+    <path d="M6 1.75v2.25M10 1.75v2.25M6 12v2.25M10 12v2.25M1.75 6h2.25M1.75 10h2.25M12 6h2.25M12 10h2.25" />
+  </svg>
+);
