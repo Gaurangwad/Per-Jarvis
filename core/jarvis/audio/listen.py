@@ -83,6 +83,7 @@ QUIET_PEAK = 2e-3
 PROBE_FRAMES = 150  # 3 s
 RECHECK_FRAMES = 3000  # every minute, look again if the mic has stayed near-silent
 RECHECK_PEAK = 1e-3
+HEARD_PEAK = 0.02  # a voice or a clap: this mic is live, never re-check it away
 _SKIP = ("sound mapper", "stereo mix", "primary sound capture", "what u hear", "loopback", "wave out")
 
 
@@ -141,6 +142,7 @@ class Mic:
         self._first_name = ""  # the mic we opened first, to tell you if we moved off it
         self._minute = 0
         self._minute_peak = 0.0
+        self._heard = False
 
     def start(self) -> bool:
         import sounddevice as sd
@@ -210,7 +212,8 @@ class Mic:
             self._probe -= 1
             if self._probe == 0:
                 self._judge()
-        elif self._candidates and self.device is None:
+        elif self._candidates and self.device is None and not self._heard:
+            self._heard = peak >= HEARD_PEAK
             self._minute_peak = max(self._minute_peak, peak)
             self._minute += 1
             if self._minute >= RECHECK_FRAMES:
@@ -281,6 +284,7 @@ class Mic:
             self.name = sd.query_devices(stream.device)["name"]
             self._first_name = self._first_name or self.name
             self._minute, self._minute_peak = 0, 0.0
+            self._heard = False
             self._stream = stream
             log.info("microphone open: %s", self.name)
             stream.start()

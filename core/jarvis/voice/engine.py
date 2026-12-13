@@ -79,7 +79,7 @@ class VoiceEngine:
     def _on_mic_switch(self, silent: str, now: str) -> None:  # mic switch thread
         # A new mic has a new noise floor: start the detector fresh.
         self.detector = ClapDetector(self._clap_config())
-        msg = f"{silent} hears nothing, so I'm listening on {now} instead."
+        msg = f"{now} hears you better than {silent}, so I'm listening on it."
         self.loop.call_soon_threadsafe(lambda: self.loop.create_task(
             self.core.hub.broadcast({"type": "toast", "message": msg, "level": "info"})))
 

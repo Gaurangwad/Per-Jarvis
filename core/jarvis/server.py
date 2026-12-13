@@ -29,7 +29,7 @@ Core -> HUD events
 HUD -> core
   ask {text} | cancel | listen | voice.sample | clap.test | settings.update {patch} | history.clear | ping
   window.hide {refocus} | window.show (dock clicked) | window.away (dock closed)
-  dock.frame {w, h, rgba}            the dock's picture (base64 RGBA), drawn by the HUD (dock.py)
+  dock.frame {w, h, rgba}            ignored: the dock is a taskbar worm the core draws (dock.py)
   booking.choose {proposal, index} | booking.confirm {proposal} | booking.cancel {proposal}
   hog.close {offer} | hog.dismiss {offer}   the hog card's buttons (same as saying "close it" / "leave it")
   google.auth                       run the Google sign-in in the browser

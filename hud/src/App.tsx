@@ -10,7 +10,7 @@ import { rise } from "./components/wormRise";
 import { CREST, ForeDune, Scene, type SceneApi } from "./components/Scene";
 import { WORLDS, focusWorld, resolveWorld } from "./themes/seasons";
 import { Scoreboard } from "./components/Scoreboard";
-import { DOCK_H, DOCK_PAD, DOCK_W, drawDock, framePixels, type DockInfo } from "./components/dockFrame";
+import { DOCK_H, DOCK_PAD, DOCK_W, drawDock, type DockInfo } from "./components/dockFrame";
 import { liveWorld } from "./themes/live";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { DailySettings } from "./components/DailySettings";
@@ -502,9 +502,6 @@ export default function App() {
   // shows that picture in the page instead.
   const devDock = import.meta.env.DEV && new URLSearchParams(location.search).has("dock");
   const docked = windowMode === "dock";
-  // Only the desktop window (opened by the core with ?shell) sends the dock its
-  // picture; a browser tab on the same core must not overwrite it.
-  const realShell = !import.meta.env.DEV && new URLSearchParams(location.search).has("shell");
 
   // The dock's one line: a cricket moment, the score, the focus timer, or what Jarvis is doing.
   const batting = match?.teams.find((t) => t.batting);
@@ -534,11 +531,10 @@ export default function App() {
                 ? { line: sleepLine, sub: "Bedtime", tone: "night" }
                 : { line: "Jarvis", sub: `${settings?.behaviour.hotkey ?? "Ctrl+Alt+J"} or clap twice` };
 
-  // Draw the dock whenever what it shows changes; animate only while the worm
-  // surfaces (2.6 s) or Jarvis listens or thinks. Timers, not animation frames:
-  // the page is hidden while docked, and hidden pages get no frames.
+  // The real dock is now a sandworm on the taskbar, drawn by the core
+  // (dock.py); this strip is only the dev preview (?dock).
   useEffect(() => {
-    if (!(docked && realShell) && !devDock) return;
+    if (!devDock) return;
     const canvas = dockCanvas.current ?? (dockCanvas.current = document.createElement("canvas"));
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const breathing = !reduced && (orb === "listening" || orb === "thinking");
@@ -555,7 +551,6 @@ export default function App() {
       const cycle = (now - began) % 4000;
       const rumble = rumbling && cycle < 1600 ? cycle / 1600 : null;
       drawDock(canvas, world, dockInfo, { surface, breathe, rumble, night: bedtime }, window.devicePixelRatio || 1);
-      if (docked && realShell) sendRef.current({ type: "dock.frame", ...framePixels(canvas) });
       if (surface !== null || breathe !== null || rumble !== null) timer = window.setTimeout(frame, surface !== null ? 42 : rumble !== null ? 80 : 90);
       else if (rumbling) timer = window.setTimeout(frame, 4000 - cycle);
     };
