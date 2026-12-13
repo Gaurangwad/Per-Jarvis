@@ -276,7 +276,10 @@ class NativeDock:
         anim = wintypes.BOOL(True)
         self.u.SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, ctypes.byref(anim), 0)
         self._still = not anim.value
-        worm = Worm(left, right, scale=scale, width=w, gaps=self._gaps(left, right))
+        # Windows lists the icons only while the taskbar shows: until the first read,
+        # guess the left fifth (empty on Windows 11's centred taskbar, bar the widgets).
+        guess = [(left + 90 * scale, left + (right - left) * 0.22)]
+        worm = Worm(left, right, scale=scale, width=w, gaps=self._gaps_last or guess)
         worm.place({"left": left, "centre": (left + right) / 2}.get(self.position, right))
         if self._still:
             worm.emerge, worm.state = 1.0, "rest"
@@ -286,23 +289,29 @@ class NativeDock:
         self._up = not self._autohide or self._tray_up()
         return True
 
-    def _gaps(self, left: float, right: float, fresh: bool = False) -> list[tuple[float, float]]:
-        if not fresh and self._gaps_last and time.monotonic() - self._gaps_at < GAPS_EVERY:
-            return self._gaps_last  # docked again within the minute: the icons haven't moved
-        buttons = taskbar_buttons()
-        self._gaps_at = time.monotonic()
-        if not buttons and self._gaps_last:
-            return self._gaps_last  # a bad read: keep the last good map
-        gaps = open_gaps(left, right, buttons)
-        self._gaps_last = gaps
-        log.info("taskbar worm: open taskbar %s", [(round(a), round(b)) for a, b in gaps])
-        return gaps
-
     def _refresh_gaps(self) -> None:  # its own thread: reading the buttons takes ~1 s
-        band, worm = self._band, self._worm
-        if band and worm:
-            worm.gaps = self._gaps(band[0], band[2], fresh=True)
-        self._gaps_busy = False
+        try:
+            band, worm = self._band, self._worm
+            if not band or not worm:
+                return
+            buttons = taskbar_buttons()
+            self._gaps_at = time.monotonic()
+            if not buttons:
+                return  # the taskbar hid before we looked: keep what we have
+            gaps = open_gaps(band[0], band[2], buttons)
+            if gaps != self._gaps_last:
+                log.info("taskbar worm: open taskbar %s", [(round(a), round(b)) for a, b in gaps])
+            self._gaps_last = worm.gaps = gaps
+            if worm.state == "rest":
+                worm.wait = min(worm.wait, 0.5)  # resting on an icon? move off it now
+        finally:
+            self._gaps_busy = False
+
+    def _want_gaps(self) -> None:
+        """Re-read the icons if the map is old, and only while the taskbar shows."""
+        if self._up and not self._gaps_busy and time.monotonic() - self._gaps_at > GAPS_EVERY:
+            self._gaps_busy = True
+            threading.Thread(target=self._refresh_gaps, daemon=True).start()
 
     def _tray_up(self) -> bool:
         """An auto-hiding taskbar: is it showing? Follows its top edge as it slides."""
@@ -354,6 +363,8 @@ class NativeDock:
             up = self._tray_up()
             if up != self._up:
                 self._up = up
+                if up and not self._gaps_last:
+                    self._gaps_at = 0.0  # first time we see the taskbar: read the icons now
                 self.u.ShowWindow(self.hwnd, SW_SHOWNOACTIVATE if up else SW_HIDE)
                 if up:
                     self.u.SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
@@ -361,9 +372,7 @@ class NativeDock:
             worm.step((FPS_MOVING // FPS_RESTING if resting else 1) / FPS_MOVING)
         if self._up:
             self._paint()
-        if time.monotonic() - self._gaps_at > GAPS_EVERY and not self._gaps_busy:
-            self._gaps_busy = True
-            threading.Thread(target=self._refresh_gaps, daemon=True).start()
+        self._want_gaps()
         if self._ticks % FPS_MOVING == 0:
             # Clicking the taskbar raises it over us; take the top back once a second.
             self.u.SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
