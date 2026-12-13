@@ -56,8 +56,10 @@ const FIREWORK = ["#ffd36b", "#ff8fa3", "#8fe3ff", "#c9a7ff", "#fff1c4"];
 const KITES = ["#ff5a3c", "#ffc21f", "#2fb67c", "#1f8fff", "#e8368f"];
 const GULAL = ["#ff4fa3", "#ffd23f", "#3ddc84", "#3fa9ff", "#b05cff", "#ff7a3d"];
 
-export function Scene({ world: given, busy, api, paused = false }: {
+export function Scene({ world: given, busy, api, paused = false, clearSky = false }: {
   world: World;
+  /** The sky is drawn behind this canvas (ProceduralSky): leave it clear. */
+  clearSky?: boolean;
   busy: boolean;
   api?: MutableRefObject<SceneApi | null>;
   /** Docked: the scene isn't shown, so it doesn't run. */
@@ -101,12 +103,14 @@ export function Scene({ world: given, busy, api, paused = false }: {
       g.scale(dpr, dpr);
       const horizon = H * 0.66;
 
-      const sky = g.createLinearGradient(0, 0, 0, horizon + 40);
-      sky.addColorStop(0, world.sky[0]);
-      sky.addColorStop(0.55, world.sky[1]);
-      sky.addColorStop(1, world.sky[2]);
-      g.fillStyle = sky;
-      g.fillRect(0, 0, W, H);
+      if (!clearSky) {
+        const sky = g.createLinearGradient(0, 0, 0, horizon + 40);
+        sky.addColorStop(0, world.sky[0]);
+        sky.addColorStop(0.55, world.sky[1]);
+        sky.addColorStop(1, world.sky[2]);
+        g.fillStyle = sky;
+        g.fillRect(0, 0, W, H);
+      }
 
       // Sun or moon, with a wide soft halo.
       const L = world.light;
@@ -237,6 +241,7 @@ export function Scene({ world: given, busy, api, paused = false }: {
 
     const draw = (t: number, dt: number) => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (clearSky) ctx.clearRect(0, 0, W, H);
       if (bg) ctx.drawImage(bg, 0, 0, W, H);
 
       for (const s of stars) {
@@ -522,7 +527,7 @@ export function Scene({ world: given, busy, api, paused = false }: {
       window.removeEventListener("resize", resize);
       document.removeEventListener("visibilitychange", start);
     };
-  }, [world, api, paused]);
+  }, [world, api, paused, clearSky]);
 
   return <canvas className="scene" ref={ref} aria-hidden />;
 }

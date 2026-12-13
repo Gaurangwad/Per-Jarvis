@@ -3,6 +3,8 @@ import Markdown from "react-markdown";
 import { Cards, SourceChips } from "./components/Cards";
 import { ArrowUpIcon, GearIcon, MicIcon, StopIcon } from "./components/Icons";
 import { Orb } from "./components/Orb";
+import { ProceduralSky } from "./components/ui/ProceduralSky";
+import { ThinkingOrb } from "./components/ui/VoiceOrb";
 import { STAND_EASE, STAND_MS, WormBody } from "./components/WormBody";
 import { rise } from "./components/wormRise";
 import { CREST, ForeDune, Scene, type SceneApi } from "./components/Scene";
@@ -80,7 +82,11 @@ export default function App() {
   const [via, setVia] = useState<Via>("hotkey");
   const [exit, setExit] = useState<"instant" | "animated">("animated");
   const [orb, setOrb] = useState<OrbState>("idle");
-  const [exchanges, setExchanges] = useState<Exchange[]>([]);
+  // Dev only: ?thinking shows a question waiting on an answer (the thinking orb).
+  const devThinking = import.meta.env.DEV && new URLSearchParams(location.search).has("thinking");
+  const [exchanges, setExchanges] = useState<Exchange[]>(() =>
+    devThinking ? [{ id: "dev", question: "What's on my calendar tomorrow?", answer: "", sources: [], cards: [], notices: [] }] : [],
+  );
   const [settings, setSettings] = useState<Settings | null>(null);
   const [usage, setUsage] = useState<Usage>({});
   const [providers, setProviders] = useState<string[]>([]);
@@ -592,7 +598,8 @@ export default function App() {
       />
     )}
     <div className={`stage${theming ? " theming" : ""}`} onClick={pokeWorld}>
-      <Scene world={world} busy={orb === "thinking" || devBusy || wormNow.active} api={sceneApi} paused={windowMode !== "full"} />
+      <ProceduralSky world={world} paused={windowMode !== "full"} />
+      <Scene world={world} busy={orb === "thinking" || devBusy || wormNow.active} api={sceneApi} paused={windowMode !== "full"} clearSky />
       {/* Bedtime: the desert dims (the words and the maw stay readable). */}
       <div className="night-dim" data-on={bedtime || undefined} aria-hidden />
       <div
@@ -729,8 +736,9 @@ export default function App() {
                         <Markdown>{x.answer}</Markdown>
                       </div>
                     )}
-                    {(x.activeTool || (x === latest && orb === "thinking" && !x.answer && !x.error && !x.provider)) && (
+                    {(x.activeTool || (x === latest && (orb === "thinking" || devThinking) && !x.answer && !x.error && !x.provider)) && (
                       <div className="status-line" key={x.activeTool ?? "thinking"}>
+                        <ThinkingOrb size={40} />
                         <span className="shimmer">
                           {x.activeTool ? (TOOL_LABELS[x.activeTool] ?? x.activeTool) : "Thinking"}…
                         </span>

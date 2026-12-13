@@ -56,6 +56,7 @@ svg { flex: none; }
 
 .stage { position: fixed; inset: 0; overflow: hidden; }
 .scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.sky-shader { position: absolute; inset: 0; width: 100%; height: 100%; display: block; filter: contrast(1.1) brightness(0.9); }
 .hud { position: absolute; inset: 0; }
 .foredune { position: absolute; left: 0; bottom: 0; z-index: 2; pointer-events: none; display: block; }
 
@@ -1004,4 +1005,17 @@ kbd {
   .hud[data-stand] .sway { animation: none; }
   .worm-pour::before { animation: none; }
   .night-dim, .foredune { transition: opacity 600ms ease, filter 600ms ease; }
+}
+
+/* ---------- Thinking: the voice orb in the conversation ---------- */
+
+.status-line { display: flex; align-items: center; gap: 10px; }
+.voice-orb { position: relative; flex: none; }
+.voice-orb-body { width: 100%; height: 100%; will-change: transform; }
+.voice-orb canvas { display: block; }
+/* Arrives with a small scale-up from the line it replaces; never from nothing. */
+.status-line .voice-orb { transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out); }
+@starting-style { .status-line .voice-orb { opacity: 0; transform: scale(0.9); } }
+@media (prefers-reduced-motion: reduce) {
+  @starting-style { .status-line .voice-orb { transform: none; } }
 }
