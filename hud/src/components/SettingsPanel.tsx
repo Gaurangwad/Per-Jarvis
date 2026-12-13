@@ -33,10 +33,11 @@ interface Props {
   connectGoogle: () => void;
   playSample: () => void;
   clearHistory: () => void;
+  testClaps: () => void;
 }
 
 /** Phase 1-2 subset of the settings panel. Phase 6 adds orb style, voices, etc. */
-export function SettingsPanel({ settings, usage, providers, update, clearHistory, mic, playSample, google, connectGoogle }: Props) {
+export function SettingsPanel({ settings, usage, providers, update, clearHistory, mic, playSample, testClaps, google, connectGoogle }: Props) {
   return (
     <div className="settings">
       <h3>Theme</h3>
@@ -141,6 +142,14 @@ export function SettingsPanel({ settings, usage, providers, update, clearHistory
           onClick={() => update({ behaviour: { clap_enabled: !settings.behaviour.clap_enabled } })}
         >
           Clap wake: {mic ? (settings.behaviour.clap_enabled ? "on" : "off") : "no mic"}
+        </button>
+        <button
+          className="btn"
+          disabled={!mic || !settings.behaviour.clap_enabled}
+          onClick={testClaps}
+          title="Clap twice after pressing: Jarvis tunes the double clap to your claps and your mic"
+        >
+          Test claps
         </button>
         <button
           className="btn"

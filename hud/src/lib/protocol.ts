@@ -191,6 +191,7 @@ export type HudMessage =
   | { type: "cancel" }
   | { type: "listen" }
   | { type: "voice.sample" }
+  | { type: "clap.test" }
   | { type: "booking.choose"; proposal: string; index: number }
   | { type: "booking.confirm"; proposal: string }
   | { type: "booking.cancel"; proposal: string }

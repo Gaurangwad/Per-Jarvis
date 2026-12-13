@@ -33,7 +33,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "voice": "bm_george",
         "speed": 1.0,
         "stt": "local",  # local (faster-whisper) | groq
-        "stt_model": "base.en",  # base.en (quick) | small.en (accurate)
+        "stt_model": "small.en",  # small.en (accurate, default) | base.en (quicker)
         "kokoro_quality": "int8",  # int8 (fast) | fp32
         "barge_in": True,
         "input_device": None,

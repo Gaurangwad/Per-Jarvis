@@ -101,3 +101,80 @@ def test_sensitivity_scales_ratio():
     assert ClapConfig.from_settings({"ratio": 8.0}, sensitivity=5).ratio == 8.0
     assert ClapConfig.from_settings({"ratio": 8.0}, sensitivity=10).ratio < 8.0
     assert ClapConfig.from_settings({"ratio": 8.0}, sensitivity=1).ratio > 8.0
+
+
+# ---- Real-world cases (laptop mic arrays, people talking) -------------------------
+
+from jarvis.audio.clap import tune  # noqa: E402
+
+
+def gated(seconds: float) -> np.ndarray:
+    """Windows voice processing on a mic array: silence comes through as exact zeros."""
+    return np.zeros(int(seconds * SAMPLE_RATE), dtype=np.float32)
+
+
+def soft_clap(level: float = 0.2) -> np.ndarray:
+    """A clap after noise suppression: quieter and duller, but still a sharp, broadband burst."""
+    x = clap(level).astype(np.float64)
+    y = np.zeros_like(x)
+    for i in range(1, len(x)):  # gentle one-pole low-pass
+        y[i] = 0.55 * y[i - 1] + 0.45 * x[i]
+    return (y + 0.3 * x).astype(np.float32)
+
+
+def test_speech_right_after_a_double_clap_still_wakes():
+    # "clap clap, Jarvis..." : talking straight away must not cancel the summons.
+    sig = at(at(at(room(4), 1.0, clap()), 1.35, clap()), 1.55, voice(1.0))
+    n = names(run(sig))
+    assert "wake" in n and "cancel" not in n
+
+
+def test_double_clap_on_a_gated_mic_array():
+    sig = at(at(gated(3), 1.0, soft_clap()), 1.4, soft_clap())
+    assert "wake" in names(run(sig))
+
+
+def test_slow_double_clap_still_counts():
+    assert "wake" in names(run(at(at(room(4), 1.0, clap()), 1.9, clap())))
+
+
+def test_onset_frame_half_silent_still_counts():
+    # The burst starts at the very end of a frame: judged on its loudest frame.
+    sig = at(at(gated(3), 1.0 + 0.019, soft_clap()), 1.4 + 0.019, soft_clap())
+    assert "wake" in names(run(sig))
+
+
+def test_consonants_inside_speech_never_wake():
+    # Sharp "t"/"k" bursts between vowels: no relative quiet before them.
+    sig = room(5)
+    t = 0.8
+    for _ in range(6):
+        sig = at(sig, t, voice(0.25))
+        sig = at(sig, t + 0.25, clap(0.25))  # a burst the instant the vowel ends
+        t += 0.45
+    assert "wake" not in names(run(sig))
+
+
+def test_quiet_claps_need_tuning_then_always_wake():
+    quiet = lambda: soft_clap(0.01)  # noqa: E731  far from the mic, behind noise suppression
+    take = at(at(room(4, 0.0006), 1.0, quiet()), 1.45, quiet())
+    assert "wake" not in names(run(take))  # too quiet for the defaults...
+    frames = [take[i * FRAME : (i + 1) * FRAME] for i in range(len(take) // FRAME)]
+    patch, msg = tune(frames)
+    assert patch is not None and "double clap" in msg
+    cfg = ClapConfig.from_settings(patch)
+    for k in range(5):  # fresh claps at the same level, different timing
+        sig = at(at(room(4, 0.0006), 1.0, quiet()), 1.3 + 0.1 * k, quiet())
+        assert "wake" in names(run(sig, ClapDetector(cfg))), k
+    # ...and the tuned detector still ignores talking.
+    talk = room(4, 0.0006)
+    for t in (0.8, 1.5, 2.2, 2.9):
+        talk = at(talk, t, voice(0.4, 0.01))
+    assert "wake" not in names(run(talk, ClapDetector(cfg)))
+
+
+def test_tune_reports_missing_claps():
+    take = room(4)
+    frames = [take[i * FRAME : (i + 1) * FRAME] for i in range(len(take) // FRAME)]
+    patch, msg = tune(frames)
+    assert patch is None and "didn't hear" in msg

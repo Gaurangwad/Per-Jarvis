@@ -27,7 +27,7 @@ Core -> HUD events
   wormsign   {active, pending?, stage?, minutes?, what?, text?, surface?}  doomscrolling in work hours
 
 HUD -> core
-  ask {text} | cancel | listen | voice.sample | settings.update {patch} | history.clear | ping
+  ask {text} | cancel | listen | voice.sample | clap.test | settings.update {patch} | history.clear | ping
   window.hide {refocus} | window.show (dock clicked) | window.away (dock closed)
   dock.frame {w, h, rgba}            the dock's picture (base64 RGBA), drawn by the HUD (dock.py)
   booking.choose {proposal, index} | booking.confirm {proposal} | booking.cancel {proposal}
@@ -225,6 +225,9 @@ class Core:
         elif kind == "voice.sample":
             if self.voice:
                 self.voice.say_now("Good evening. Jarvis here, all systems nominal.")
+        elif kind == "clap.test":
+            if self.voice:
+                await self.voice.clap_test()
         elif kind == "settings.update":
             patch = msg.get("patch")
             if isinstance(patch, dict):
@@ -266,12 +269,13 @@ class Core:
     async def start_ask(self, text: str, spoken: bool = False) -> None:
         if self.current and not self.current.done():
             self.current.cancel()
-        self.current = asyncio.create_task(self._ask(text))
+        self.current = asyncio.create_task(self._ask(text, spoken))
 
-    async def _ask(self, text: str) -> None:
+    async def _ask(self, text: str, spoken: bool = False) -> None:
         ask_id = uuid.uuid4().hex[:8]
         emit = self.hub.broadcast
-        await emit({"type": "ask", "id": ask_id, "text": text})
+        # spoken: asked out loud (maw click, double clap), so the answer is said out loud too.
+        await emit({"type": "ask", "id": ask_id, "text": text, **({"spoken": True} if spoken else {})})
 
         t = _norm(text)
         if await self._laptop(t, ask_id):

@@ -671,6 +671,7 @@ export default function App() {
                 google={google}
                 connectGoogle={() => send({ type: "google.auth" })}
                 playSample={() => send({ type: "voice.sample" })}
+                testClaps={() => send({ type: "clap.test" })}
                 clearHistory={() => {
                   send({ type: "history.clear" });
                   setExchanges([]);

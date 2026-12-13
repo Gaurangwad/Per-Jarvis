@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from ..audio.clap import ClapConfig, ClapDetector
+from ..audio.clap import ClapConfig, ClapDetector, tune
 from ..audio.listen import Mic, UtteranceRecorder, speech_threshold
 from .stt import Transcriber
 from .text import SentenceChunker
@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 WAKE_LISTEN_SECONDS = 6.0
+CLAP_TEST_SECONDS = 5.0
 BARGE_IN_SECONDS = 0.35
 LEVEL_INTERVAL = 1 / 30
 
@@ -41,11 +42,15 @@ class VoiceEngine:
     def __init__(self, core: "Core", loop: asyncio.AbstractEventLoop):
         self.core = core
         self.loop = loop
-        self.mode = "armed"  # armed | listening | speaking | off (audio-thread visible)
+        self.mode = "armed"  # armed | listening | speaking | testing | off (audio-thread visible)
+        self._test_frames: list[np.ndarray] = []
         self.detector = ClapDetector(self._clap_config())
         self.stt = Transcriber(core.settings.get)
         self.speaker = Speaker(core.settings.get, loop, self._on_tts_level, self._on_drained)
-        self.mic = Mic(self._on_frame, core.settings.get()["voice"].get("input_device"))
+        self.mic = Mic(
+            self._on_frame, core.settings.get()["voice"].get("input_device"),
+            on_switch=self._on_mic_switch, busy=lambda: self.speaker.busy,
+        )
         self.mic_ok = False
 
         self._recorder: UtteranceRecorder | None = None
@@ -63,11 +68,20 @@ class VoiceEngine:
     # ---- lifecycle ---------------------------------------------------------
     def start(self) -> None:
         self.mic_ok = self.mic.start()
+        # Load the speech model now, so the first wake doesn't wait for it.
+        self.stt.preload()
         self.core.hub.listeners.append(self._on_core_event)
 
     def stop(self) -> None:
         self.mic.stop()
         self.speaker.stop()
+
+    def _on_mic_switch(self, silent: str, now: str) -> None:  # mic switch thread
+        # A new mic has a new noise floor: start the detector fresh.
+        self.detector = ClapDetector(self._clap_config())
+        msg = f"{silent} hears nothing, so I'm listening on {now} instead."
+        self.loop.call_soon_threadsafe(lambda: self.loop.create_task(
+            self.core.hub.broadcast({"type": "toast", "message": msg, "level": "info"})))
 
     def _clap_config(self) -> ClapConfig:
         s = self.core.settings.get()
@@ -87,10 +101,20 @@ class VoiceEngine:
             if not self.core.settings.get()["behaviour"].get("clap_enabled", True):
                 return
             for event in self.detector.feed(frame, t):
-                if event == "wake":
+                if event == "clap":
+                    log.info("clap at %.2fs (floor %.5f)", t, self.detector.floor)
+                elif event == "wake":
                     self.loop.call_soon_threadsafe(self._on_wake)
                 elif event == "cancel":
                     self.loop.call_soon_threadsafe(self._on_wake_cancel)
+            return
+
+        if mode == "testing":
+            self._test_frames.append(frame)
+            if len(self._test_frames) * 0.02 >= CLAP_TEST_SECONDS:
+                frames, self._test_frames = self._test_frames, []
+                self.mode = "armed"
+                self.loop.call_soon_threadsafe(self._finish_clap_test, frames)
             return
 
         rms = float(np.sqrt(np.mean(frame * frame)))
@@ -124,6 +148,31 @@ class VoiceEngine:
 
     async def _state(self, value: str) -> None:
         await self.core.hub.broadcast({"type": "state", "value": value})
+
+    async def clap_test(self) -> None:
+        """Settings > Test claps: listen 5 s for a double clap, tune to it."""
+        toast = lambda m, lvl="info": self.core.hub.broadcast({"type": "toast", "message": m, "level": lvl})  # noqa: E731
+        if not self.mic_ok:
+            await toast("No microphone available", "error")
+            return
+        if self.mode != "armed":
+            await toast("Busy right now. Try the clap test again in a moment.")
+            return
+        # A second of room first (the floor), then your claps.
+        self._test_frames = []
+        self.mode = "testing"
+        await toast(f"Clap twice now ({self.mic.name})")
+
+    def _finish_clap_test(self, frames: list[np.ndarray]) -> None:
+        self.detector.reset()
+        patch, msg = tune(frames, self._clap_config())
+        log.info("clap test: %s %s", patch, msg)
+        if patch:
+            new = self.core.settings.update({"clap": patch, "behaviour": {"clap_sensitivity": 5}})
+            self.reload_settings()
+            self.loop.create_task(self.core.hub.broadcast({"type": "settings", "settings": new}))
+        self.loop.create_task(self.core.hub.broadcast(
+            {"type": "toast", "message": msg, "level": "info" if patch else "error"}))
 
     def _on_wake(self) -> None:
         log.info("double clap")
@@ -165,8 +214,8 @@ class VoiceEngine:
 
     async def _listen(self, timeout: float, followup: bool) -> None:
         self.stt.preload()
-        if self.core.settings.get()["voice"].get("mode") == "vocal":
-            self.speaker.preload()
+        # A question asked out loud gets its answer out loud, in any mode.
+        self.speaker.preload()
         self._listen_future = self.loop.create_future()
         self._recorder = UtteranceRecorder(timeout=timeout)
         self.mode = "listening"
@@ -202,7 +251,7 @@ class VoiceEngine:
         kind = e.get("type")
         if kind == "ask":
             self.stop_speaking()
-            if self._vocal():
+            if self._vocal() or e.get("spoken"):
                 self._speak_id = e["id"]
                 self._chunker = SentenceChunker()
                 self._answer_done = False
